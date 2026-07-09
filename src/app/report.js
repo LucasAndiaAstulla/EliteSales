@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useCallback } from "react";
 import {
   StyleSheet,
   Text,
@@ -18,97 +18,238 @@ import {
   Feather,
   FontAwesome5,
 } from "@expo/vector-icons";
-import { useRouter } from "expo-router";
+import { useRouter, useFocusEffect } from "expo-router";
+import * as SQLite from "expo-sqlite";
+
+const db = SQLite.openDatabaseSync("elitesales.db");
 
 export default function DailyReportScreen() {
   const router = useRouter();
 
-  // Estados dos Contadores - Agora com termos universais de vendas
-  const [metricas, setMetricas] = useState({
-    vendasFechadas: 1,
-    novosLeads: 5,
-    reunioesVisitas: 2,
-    propostasEnviadas: 3,
-    followUps: 8,
-  });
-
-  // Estados dos Textos (Desafios e Pendências)
-  const [desafios, setDesafios] = useState("");
-  const [pendencias, setPendencias] = useState("");
-  const [melhorar, setMelhorar] = useState("");
-  const [ideias, setIdeias] = useState("");
-
-  // Estado do Humor
-  const [humor, setHumor] = useState("normal");
-
-  const alterarMetrica = (chave, operacao) => {
-    setMetricas((prev) => ({
-      ...prev,
-      [chave]:
-        operacao === "add"
-          ? prev[chave] + 1
-          : prev[chave] > 0
-            ? prev[chave] - 1
-            : 0,
-    }));
-  };
-
-  const StepperRow = ({ label, valor, chave }) => (
-    <View style={styles.stepperRow}>
-      <Text style={styles.stepperLabel}>{label}</Text>
-      <View style={styles.stepperControls}>
-        <TouchableOpacity
-          style={styles.stepperBtn}
-          onPress={() => alterarMetrica(chave, "sub")}
-        >
-          <Ionicons name="remove" size={16} color="#94A3B8" />
-        </TouchableOpacity>
-        <Text style={styles.stepperValue}>{valor}</Text>
-        <TouchableOpacity
-          style={[styles.stepperBtn, styles.stepperBtnAdd]}
-          onPress={() => alterarMetrica(chave, "add")}
-        >
-          <Ionicons name="add" size={16} color="#10B981" />
-        </TouchableOpacity>
-      </View>
-    </View>
+  // 1. Estados Dinâmicos de Produtos e Vendas
+  const [produtosComVendas, setProdutosComVendas] = useState([]);
+  const [nomeConsultor, setNomeConsultor] = useState("Consultor");
+  const [cargoConsultor, setCargoConsultor] = useState(
+    "Consultor(a) Comercial",
   );
 
-  const enviarParaGerente = () => {
-    const numeroGerente = "";
-    const humorTexto =
-      humor === "excelente"
-        ? "😁 Excelente"
-        : humor === "ruim"
-          ? "😫 Difícil"
-          : "🙂 Normal";
+  // 2. Estados de Anotações do Dia (Revertido para Desafios e Pendências)
+  const [desafios, setDesafios] = useState("");
+  const [pendencias, setPendencias] = useState("");
 
-    // Texto formatado com termos gerais de mercado
-    const relatorioTexto =
-      `*Relatório Diário de Vendas*%0A%0A` +
-      `*Métricas do Funil:*%0A` +
-      `- Vendas/Contratos: ${metricas.vendasFechadas}%0A` +
-      `- Novos Leads: ${metricas.novosLeads}%0A` +
-      `- Reuniões/Visitas: ${metricas.reunioesVisitas}%0A` +
-      `- Propostas Enviadas: ${metricas.propostasEnviadas}%0A` +
-      `- Follow-ups (Retornos): ${metricas.followUps}%0A%0A` +
-      `*Anotações do Dia:*%0A` +
-      `- Principais Desafios: ${desafios || "Nenhum"}%0A` +
-      `- Pendências p/ Amanhã: ${pendencias || "Nenhuma"}%0A%0A` +
-      `*Feedback do Consultor:*%0A` +
-      `- Humor de hoje: ${humorTexto}%0A` +
-      `- Ponto de melhoria: ${melhorar || "Nenhum"}%0A` +
-      `- Ideias: ${ideias || "Nenhuma"}`;
+  // 3. Estados de Ideias Estruturadas
+  const [ideiaDescricao, setIdeiaDescricao] = useState("");
+  const [ideiaData, setIdeiaData] = useState("");
+  const [ideiaContexto, setIdeiaContexto] = useState("");
 
-    const url = `whatsapp://send?phone=${numeroGerente}&text=${relatorioTexto}`;
+  // 4. Estado de Mindset Evoluído
+  const [humor, setHumor] = useState("normal"); // 'irritado', 'triste', 'normal', 'feliz', 'motivado'
 
-    Linking.canOpenURL(url).then((supported) => {
-      if (supported) {
-        Linking.openURL(url);
-      } else {
-        Alert.alert("Erro", "WhatsApp não está instalado neste dispositivo.");
+  useFocusEffect(
+    useCallback(() => {
+      carregarDadosDoDia();
+    }, []),
+  );
+
+  const carregarDadosDoDia = async () => {
+    try {
+      const hoje = new Date().toISOString().split("T")[0];
+
+      // Busca dados do Perfil
+      const configRes = await db.getAllAsync(
+        "SELECT nome_usuario, nicho_mercado FROM configuracoes LIMIT 1",
+      );
+      if (configRes.length > 0) {
+        setNomeConsultor(configRes[0].nome_usuario || "Consultor");
+        setCargoConsultor(
+          configRes[0].nicho_mercado || "Consultor(a) Comercial",
+        );
       }
-    });
+
+      // Busca TODOS os produtos configurados
+      const prodRes = await db.getAllAsync("SELECT * FROM produtos");
+
+      // Busca a contagem de vendas de HOJE agrupada por produto
+      const vendasHojeRes = await db.getAllAsync(`
+        SELECT produto_id, COUNT(*) as count 
+        FROM historico_vendas 
+        WHERE data_venda = '${hoje}' 
+        GROUP BY produto_id
+      `);
+
+      // Mapeia as contagens para criar um array dinâmico
+      const countsMap = {};
+      vendasHojeRes.forEach((v) => (countsMap[v.produto_id] = v.count));
+
+      const prodsMapeados = prodRes.map((p) => ({
+        ...p,
+        count: countsMap[p.id] || 0,
+      }));
+
+      setProdutosComVendas(prodsMapeados);
+
+      // Tenta buscar se o relatório de hoje já foi salvo parcialmente
+      const relatorioRes = await db.getAllAsync(
+        `SELECT * FROM relatorios_diarios WHERE data_registro = '${hoje}'`,
+      );
+      if (relatorioRes.length > 0) {
+        const rel = relatorioRes[0];
+        setHumor(rel.humor || "normal");
+        setDesafios(rel.desafios || "");
+
+        if (rel.pendencias) {
+          try {
+            // Lemos as pendências e a ideia do JSON salvo
+            const parsed = JSON.parse(rel.pendencias);
+            setPendencias(parsed.pendencias || "");
+            setIdeiaDescricao(parsed.ideiaDescricao || "");
+            setIdeiaData(parsed.ideiaData || "");
+            setIdeiaContexto(parsed.ideiaContexto || "");
+          } catch (e) {
+            // Fallback caso seja um texto antigo
+            setPendencias(rel.pendencias);
+          }
+        }
+      } else {
+        resetarCamposTexto();
+      }
+    } catch (error) {
+      console.error("Erro ao carregar dados do dia: ", error);
+    }
+  };
+
+  const resetarCamposTexto = () => {
+    setDesafios("");
+    setPendencias("");
+    setIdeiaDescricao("");
+    setIdeiaData("");
+    setIdeiaContexto("");
+    setHumor("normal");
+  };
+
+  // --- MÁSCARA AUTOMÁTICA DE DATA (Ex: 10/12/2026) ---
+  const handleDateChange = (text) => {
+    let formatted = text.replace(/\D/g, ""); // Remove tudo que não é número
+    if (formatted.length > 2)
+      formatted = formatted.replace(/^(\d{2})(\d)/, "$1/$2"); // Coloca a primeira barra
+    if (formatted.length > 5)
+      formatted = formatted.replace(/^(\d{2})\/(\d{2})(\d)/, "$1/$2/$3"); // Coloca a segunda barra
+    setIdeiaData(formatted.substring(0, 10)); // Limita a 10 caracteres
+  };
+
+  // --- FUNÇÕES DE CONTADOR DINÂMICO ---
+  const registrarVendaProduto = async (produto) => {
+    try {
+      const hoje = new Date().toISOString().split("T")[0];
+      await db.runAsync(
+        "INSERT INTO historico_vendas (produto_id, valor_venda, comissao_ganha, data_venda) VALUES (?, ?, ?, ?)",
+        [
+          produto.id,
+          produto.valor_base,
+          produto.valor_base * (produto.porcentagem_comissao / 100),
+          hoje,
+        ],
+      );
+      carregarDadosDoDia();
+    } catch (error) {
+      console.error(error);
+    }
+  };
+
+  const removerVendaProduto = async (produto) => {
+    if (produto.count <= 0) return;
+    try {
+      const hoje = new Date().toISOString().split("T")[0];
+      const ultimaVenda = await db.getAllAsync(
+        `SELECT id FROM historico_vendas WHERE data_venda = '${hoje}' AND produto_id = ${produto.id} ORDER BY id DESC LIMIT 1`,
+      );
+      if (ultimaVenda.length > 0) {
+        await db.runAsync("DELETE FROM historico_vendas WHERE id = ?", [
+          ultimaVenda[0].id,
+        ]);
+        carregarDadosDoDia();
+      }
+    } catch (error) {
+      console.error(error);
+    }
+  };
+
+  // --- ENVIO E FORMATAÇÃO DO WHATSAPP ---
+  const enviarParaGerente = async () => {
+    try {
+      const numeroGerente = "";
+      const dataHojeFormatada = new Date().toLocaleDateString("pt-BR", {
+        day: "2-digit",
+        month: "2-digit",
+      });
+
+      const humoresConfig = {
+        irritado: "😡 Com Raiva / Irritado",
+        triste: "😔 Triste / Desmotivado",
+        normal: "😐 Normal / Focado",
+        feliz: "🙂 Feliz / Satisfeito",
+        motivado: "🚀 Muito Motivado / Voando",
+      };
+
+      let projecaoVendasTexto = "";
+      let totalGeralVendas = 0;
+      produtosComVendas.forEach((p) => {
+        projecaoVendasTexto += `▸ ${p.nome_produto.toUpperCase()}: ${p.count}%0A`;
+        totalGeralVendas += p.count;
+      });
+      if (totalGeralVendas === 0) {
+        projecaoVendasTexto = `▸ Nenhuma venda registrada hoje.%0A`;
+      }
+
+      const blocoIdeia = ideiaDescricao
+        ? `%0A💡 *IDEIA PARA APLICAR (Alvo: ${ideiaData || "Sem data definida"}):*%0A` +
+          `▸ Ideia: ${ideiaDescricao}%0A` +
+          `▸ Contexto: ${ideiaContexto || "Nenhum contexto adicionado."}%0A`
+        : "";
+
+      // MONTAGEM DO TEXTO PROFISSIONAL
+      const relatorioTexto =
+        `✅ *FECHAMENTO DE PLANTÃO* | ${dataHojeFormatada}%0A%0A` +
+        `Consultor(a): ${nomeConsultor}%0A` +
+        `${cargoConsultor} 🏆%0A%0A` +
+        `📌 *PROJEÇÃO DE VENDAS HOJE:*%0A` +
+        `${projecaoVendasTexto}%0A` +
+        `📍 *REGISTROS OPERACIONAIS:*%0A` +
+        `▸ Desafios e Objeções:%0A` +
+        `  ${desafios || "Nenhum desafio reportado."}%0A%0A` +
+        `▸ Pendências para amanhã:%0A` +
+        `  ${pendencias || "Tudo em dia. Sem pendências."}%0A` +
+        `${blocoIdeia}%0A` +
+        `🧠 *MINDSET DO DIA:* ${humoresConfig[humor]}`;
+
+      const url = `whatsapp://send?phone=${numeroGerente}&text=${relatorioTexto}`;
+
+      // Salva no banco compactando os textos em JSON
+      const hoje = new Date().toISOString().split("T")[0];
+      const payloadPendencias = JSON.stringify({
+        pendencias,
+        ideiaDescricao,
+        ideiaData,
+        ideiaContexto,
+      });
+
+      await db.runAsync(
+        "INSERT OR REPLACE INTO relatorios_diarios (data_registro, vendas_fechadas, desafios, pendencias, humor) VALUES (?, ?, ?, ?, ?)",
+        [hoje, totalGeralVendas, desafios, payloadPendencias, humor],
+      );
+
+      Linking.canOpenURL(url).then((supported) => {
+        if (supported) Linking.openURL(url);
+        else
+          Alert.alert(
+            "Aviso",
+            "Relatório salvo! WhatsApp não encontrado no dispositivo.",
+          );
+      });
+    } catch (error) {
+      console.error(error);
+      Alert.alert("Erro", "Falha ao gerar relatório.");
+    }
   };
 
   return (
@@ -124,7 +265,7 @@ export default function DailyReportScreen() {
           >
             <Ionicons name="arrow-back" size={24} color="#F8FAFC" />
           </TouchableOpacity>
-          <Text style={styles.headerTitle}>Fechamento Diário</Text>
+          <Text style={styles.headerTitle}>Fechamento de Plantão</Text>
           <View style={{ width: 40 }} />
         </View>
 
@@ -132,48 +273,54 @@ export default function DailyReportScreen() {
           contentContainerStyle={styles.scrollContainer}
           showsVerticalScrollIndicator={false}
         >
-          {/* CARD 1: MÉTRICAS DO FUNIL DE VENDAS */}
+          {/* =========================================================
+              SEÇÃO 1: PROJEÇÃO DE VENDAS (CONTADORES DINÂMICOS)
+          ========================================================= */}
           <View style={styles.card}>
             <View style={styles.cardHeader}>
               <Ionicons
-                name="funnel"
+                name="bar-chart"
                 size={18}
                 color="#0EA5E9"
                 style={{ marginRight: 8 }}
               />
-              <Text style={styles.cardTitle}>Funil de Vendas</Text>
+              <Text style={styles.cardTitle}>Projeção de Vendas Hoje</Text>
             </View>
-
             <View style={styles.divider} />
 
-            <StepperRow
-              label="Vendas Fechadas"
-              valor={metricas.vendasFechadas}
-              chave="vendasFechadas"
-            />
-            <StepperRow
-              label="Novos Leads Prospectados"
-              valor={metricas.novosLeads}
-              chave="novosLeads"
-            />
-            <StepperRow
-              label="Reuniões / Visitas"
-              valor={metricas.reunioesVisitas}
-              chave="reunioesVisitas"
-            />
-            <StepperRow
-              label="Propostas Enviadas"
-              valor={metricas.propostasEnviadas}
-              chave="propostasEnviadas"
-            />
-            <StepperRow
-              label="Follow-ups Realizados"
-              valor={metricas.followUps}
-              chave="followUps"
-            />
+            {produtosComVendas.length === 0 ? (
+              <Text style={styles.emptyText}>
+                Cadastre produtos nas configurações primeiro.
+              </Text>
+            ) : (
+              produtosComVendas.map((produto) => (
+                <View key={produto.id} style={styles.stepperRow}>
+                  <Text style={styles.stepperLabel}>
+                    {produto.nome_produto.toUpperCase()}
+                  </Text>
+                  <View style={styles.stepperControls}>
+                    <TouchableOpacity
+                      style={styles.stepperBtn}
+                      onPress={() => removerVendaProduto(produto)}
+                    >
+                      <Ionicons name="remove" size={16} color="#94A3B8" />
+                    </TouchableOpacity>
+                    <Text style={styles.stepperValue}>{produto.count}</Text>
+                    <TouchableOpacity
+                      style={[styles.stepperBtn, styles.stepperBtnAdd]}
+                      onPress={() => registrarVendaProduto(produto)}
+                    >
+                      <Ionicons name="add" size={16} color="#10B981" />
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              ))
+            )}
           </View>
 
-          {/* CARD 2: ANOTAÇÕES E PENDÊNCIAS */}
+          {/* =========================================================
+              SEÇÃO 2: REGISTRO DO DIA E PENDÊNCIAS
+          ========================================================= */}
           <View style={styles.card}>
             <View style={styles.cardHeader}>
               <MaterialCommunityIcons
@@ -182,9 +329,8 @@ export default function DailyReportScreen() {
                 color="#F59E0B"
                 style={{ marginRight: 8 }}
               />
-              <Text style={styles.cardTitle}>Registro do Dia</Text>
+              <Text style={styles.cardTitle}>Anotações do Dia</Text>
             </View>
-
             <View style={styles.divider} />
 
             <Text style={styles.inputLabel}>
@@ -192,7 +338,7 @@ export default function DailyReportScreen() {
             </Text>
             <TextInput
               style={[styles.input, styles.textArea]}
-              placeholder="Ex: Clientes achando o preço alto, choveu muito..."
+              placeholder="Ex: Clientes achando o preço alto..."
               placeholderTextColor="#475569"
               multiline={true}
               value={desafios}
@@ -204,7 +350,7 @@ export default function DailyReportScreen() {
             </Text>
             <TextInput
               style={[styles.input, styles.textArea]}
-              placeholder="Ex: Ligar para o cliente João, enviar contrato..."
+              placeholder="Ex: Retornar ligação para o João..."
               placeholderTextColor="#475569"
               multiline={true}
               value={pendencias}
@@ -212,39 +358,108 @@ export default function DailyReportScreen() {
             />
           </View>
 
-          {/* CARD 3: INFORMAÇÕES ADICIONAIS & HUMOR (MANTIDO) */}
+          {/* =========================================================
+              SEÇÃO 3: IDEIAS E ESTRATÉGIAS
+          ========================================================= */}
           <View style={styles.card}>
             <View style={styles.cardHeader}>
-              <Feather
-                name="smile"
+              <MaterialCommunityIcons
+                name="lightbulb-on-outline"
                 size={18}
                 color="#10B981"
                 style={{ marginRight: 8 }}
               />
-              <Text style={styles.cardTitle}>Avaliação Pessoal</Text>
+              <Text style={styles.cardTitle}>Ideias para Aplicar</Text>
             </View>
+            <View style={styles.divider} />
 
+            <Text style={styles.inputLabel}>Descrição da Ideia:</Text>
+            <TextInput
+              style={styles.input}
+              placeholder="Ex: Fazer campanha de indicação..."
+              placeholderTextColor="#475569"
+              value={ideiaDescricao}
+              onChangeText={setIdeiaDescricao}
+            />
+
+            <View style={{ flexDirection: "row", gap: 10, marginTop: 12 }}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.inputLabel}>Data Alvo:</Text>
+                <TextInput
+                  style={styles.input}
+                  placeholder="DD/MM/AAAA"
+                  placeholderTextColor="#475569"
+                  keyboardType="numeric"
+                  maxLength={10}
+                  value={ideiaData}
+                  onChangeText={handleDateChange}
+                />
+              </View>
+              <View style={{ flex: 1.5 }}>
+                <Text style={styles.inputLabel}>Contexto Breve:</Text>
+                <TextInput
+                  style={styles.input}
+                  placeholder="Ex: P/ reativar ex-alunos"
+                  placeholderTextColor="#475569"
+                  value={ideiaContexto}
+                  onChangeText={setIdeiaContexto}
+                />
+              </View>
+            </View>
+          </View>
+
+          {/* =========================================================
+              SEÇÃO 4: MINDSET DO DIA (EMOCIONAL)
+          ========================================================= */}
+          <View style={styles.card}>
+            <View style={styles.cardHeader}>
+              <Feather
+                name="activity"
+                size={18}
+                color="#8B5CF6"
+                style={{ marginRight: 8 }}
+              />
+              <Text style={styles.cardTitle}>Seu Mindset Hoje</Text>
+            </View>
             <View style={styles.divider} />
 
             <Text style={styles.inputLabel}>
-              Como foi o seu dia de trabalho hoje?
+              Como está seu nível de energia e emoção hoje?
             </Text>
             <View style={styles.moodRow}>
               <TouchableOpacity
                 style={[
                   styles.moodBtn,
-                  humor === "ruim" && styles.moodBtnActiveRuim,
+                  humor === "irritado" && styles.moodBtnActiveIrritado,
                 ]}
-                onPress={() => setHumor("ruim")}
+                onPress={() => setHumor("irritado")}
               >
-                <Text style={styles.moodEmoji}>😫</Text>
+                <Text style={styles.moodEmoji}>😡</Text>
                 <Text
                   style={[
                     styles.moodText,
-                    humor === "ruim" && styles.moodTextActiveRuim,
+                    humor === "irritado" && styles.moodTextActiveIrritado,
                   ]}
                 >
-                  Difícil
+                  Raiva
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[
+                  styles.moodBtn,
+                  humor === "triste" && styles.moodBtnActiveTriste,
+                ]}
+                onPress={() => setHumor("triste")}
+              >
+                <Text style={styles.moodEmoji}>😔</Text>
+                <Text
+                  style={[
+                    styles.moodText,
+                    humor === "triste" && styles.moodTextActiveTriste,
+                  ]}
+                >
+                  Triste
                 </Text>
               </TouchableOpacity>
 
@@ -255,7 +470,7 @@ export default function DailyReportScreen() {
                 ]}
                 onPress={() => setHumor("normal")}
               >
-                <Text style={styles.moodEmoji}>🙂</Text>
+                <Text style={styles.moodEmoji}>😐</Text>
                 <Text
                   style={[
                     styles.moodText,
@@ -269,72 +484,56 @@ export default function DailyReportScreen() {
               <TouchableOpacity
                 style={[
                   styles.moodBtn,
-                  humor === "excelente" && styles.moodBtnActiveExcelente,
+                  humor === "feliz" && styles.moodBtnActiveFeliz,
                 ]}
-                onPress={() => setHumor("excelente")}
+                onPress={() => setHumor("feliz")}
               >
-                <Text style={styles.moodEmoji}>😁</Text>
+                <Text style={styles.moodEmoji}>🙂</Text>
                 <Text
                   style={[
                     styles.moodText,
-                    humor === "excelente" && styles.moodTextActiveExcelente,
+                    humor === "feliz" && styles.moodTextActiveFeliz,
                   ]}
                 >
-                  Excelente
+                  Feliz
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[
+                  styles.moodBtn,
+                  humor === "motivado" && styles.moodBtnActiveMotivado,
+                ]}
+                onPress={() => setHumor("motivado")}
+              >
+                <Text style={styles.moodEmoji}>🚀</Text>
+                <Text
+                  style={[
+                    styles.moodText,
+                    humor === "motivado" && styles.moodTextActiveMotivado,
+                  ]}
+                >
+                  Motivado
                 </Text>
               </TouchableOpacity>
             </View>
-
-            <Text style={[styles.inputLabel, { marginTop: 16 }]}>
-              O que pode ser melhorado?
-            </Text>
-            <TextInput
-              style={styles.input}
-              placeholder="Sua percepção..."
-              placeholderTextColor="#475569"
-              value={melhorar}
-              onChangeText={setMelhorar}
-            />
-
-            <Text style={[styles.inputLabel, { marginTop: 16 }]}>
-              Ideias para aplicar amanhã:
-            </Text>
-            <TextInput
-              style={styles.input}
-              placeholder="Estratégias novas..."
-              placeholderTextColor="#475569"
-              value={ideias}
-              onChangeText={setIdeias}
-            />
           </View>
 
+          {/* BOTÃO FINALIZAR */}
           <View style={styles.actionContainer}>
-            <TouchableOpacity
-              style={styles.saveBtn}
-              onPress={() =>
-                Alert.alert("Sucesso", "Relatório salvo no aparelho!")
-              }
-            >
-              <Ionicons
-                name="save-outline"
-                size={18}
-                color="#0EA5E9"
-                style={{ marginRight: 8 }}
-              />
-              <Text style={styles.saveBtnText}>Salvar Local</Text>
-            </TouchableOpacity>
-
             <TouchableOpacity
               style={styles.sendBtn}
               onPress={enviarParaGerente}
             >
               <FontAwesome5
-                name="paper-plane"
-                size={16}
+                name="whatsapp"
+                size={20}
                 color="#0F172A"
                 style={{ marginRight: 8 }}
               />
-              <Text style={styles.sendBtnText}>Enviar para Gerente</Text>
+              <Text style={styles.sendBtnText}>
+                Finalizar Plantão (WhatsApp)
+              </Text>
             </TouchableOpacity>
           </View>
         </ScrollView>
@@ -372,6 +571,8 @@ const styles = StyleSheet.create({
     backgroundColor: "rgba(255,255,255,0.05)",
     marginBottom: 16,
   },
+
+  // Contadores Dinâmicos
   stepperRow: {
     flexDirection: "row",
     justifyContent: "space-between",
@@ -380,7 +581,7 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: "rgba(255,255,255,0.02)",
   },
-  stepperLabel: { color: "#94A3B8", fontSize: 13, fontWeight: "500", flex: 1 },
+  stepperLabel: { color: "#94A3B8", fontSize: 13, fontWeight: "600", flex: 1 },
   stepperControls: {
     flexDirection: "row",
     alignItems: "center",
@@ -406,6 +607,15 @@ const styles = StyleSheet.create({
     width: 36,
     textAlign: "center",
   },
+  emptyText: {
+    color: "#64748B",
+    fontSize: 13,
+    textAlign: "center",
+    fontStyle: "italic",
+    marginVertical: 10,
+  },
+
+  // Inputs
   inputLabel: {
     color: "#94A3B8",
     fontSize: 12,
@@ -423,56 +633,68 @@ const styles = StyleSheet.create({
     color: "#F8FAFC",
     fontSize: 14,
   },
-  textArea: { height: 80, textAlignVertical: "top" },
-  moodRow: { flexDirection: "row", justifyContent: "space-between" },
+  textArea: { height: 70, textAlignVertical: "top" },
+
+  // Mood / Mindset
+  moodRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    marginTop: 4,
+  },
   moodBtn: {
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
-    paddingVertical: 12,
+    paddingVertical: 10,
     backgroundColor: "#0F172A",
     borderWidth: 1,
     borderColor: "rgba(255,255,255,0.05)",
     borderRadius: 12,
-    marginHorizontal: 4,
+    marginHorizontal: 2,
   },
-  moodEmoji: { fontSize: 24, marginBottom: 4 },
-  moodText: { color: "#64748B", fontSize: 11, fontWeight: "600" },
-  moodBtnActiveRuim: {
-    backgroundColor: "rgba(239, 68, 68, 0.1)",
+  moodEmoji: { fontSize: 22, marginBottom: 4 },
+  moodText: {
+    color: "#64748B",
+    fontSize: 9,
+    fontWeight: "700",
+    textTransform: "uppercase",
+  },
+
+  // Cores ativas do Mood
+  moodBtnActiveIrritado: {
+    backgroundColor: "rgba(239, 68, 68, 0.15)",
     borderColor: "#EF4444",
   },
-  moodTextActiveRuim: { color: "#EF4444" },
-  moodBtnActiveNormal: {
-    backgroundColor: "rgba(56, 189, 248, 0.1)",
-    borderColor: "#38BDF8",
+  moodTextActiveIrritado: { color: "#EF4444" },
+  moodBtnActiveTriste: {
+    backgroundColor: "rgba(245, 158, 11, 0.15)",
+    borderColor: "#F59E0B",
   },
-  moodTextActiveNormal: { color: "#38BDF8" },
-  moodBtnActiveExcelente: {
-    backgroundColor: "rgba(16, 185, 129, 0.1)",
+  moodTextActiveTriste: { color: "#F59E0B" },
+  moodBtnActiveNormal: {
+    backgroundColor: "rgba(148, 163, 184, 0.15)",
+    borderColor: "#94A3B8",
+  },
+  moodTextActiveNormal: { color: "#F8FAFC" },
+  moodBtnActiveFeliz: {
+    backgroundColor: "rgba(16, 185, 129, 0.15)",
     borderColor: "#10B981",
   },
-  moodTextActiveExcelente: { color: "#10B981" },
-  actionContainer: { marginTop: 8 },
-  saveBtn: {
-    flexDirection: "row",
-    backgroundColor: "transparent",
-    borderWidth: 1,
-    borderColor: "#0EA5E9",
-    borderRadius: 14,
-    paddingVertical: 16,
-    alignItems: "center",
-    justifyContent: "center",
-    marginBottom: 12,
+  moodTextActiveFeliz: { color: "#10B981" },
+  moodBtnActiveMotivado: {
+    backgroundColor: "rgba(139, 92, 246, 0.15)",
+    borderColor: "#8B5CF6",
   },
-  saveBtnText: { color: "#0EA5E9", fontWeight: "700", fontSize: 14 },
+  moodTextActiveMotivado: { color: "#8B5CF6" },
+
+  actionContainer: { marginTop: 8 },
   sendBtn: {
     flexDirection: "row",
     backgroundColor: "#10B981",
     borderRadius: 14,
-    paddingVertical: 16,
+    paddingVertical: 18,
     alignItems: "center",
     justifyContent: "center",
   },
-  sendBtnText: { color: "#0F172A", fontWeight: "700", fontSize: 14 },
+  sendBtnText: { color: "#0F172A", fontWeight: "800", fontSize: 15 },
 });
