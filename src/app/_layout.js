@@ -13,6 +13,7 @@ export default function Layout() {
   return (
     <Stack screenOptions={{ headerShown: false }}>
       <Stack.Screen name="index" />
+      <Stack.Screen name="finance" />
       <Stack.Screen name="prospects" />
       <Stack.Screen name="report" />
       <Stack.Screen name="settings" />

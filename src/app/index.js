@@ -324,7 +324,7 @@ export default function HomeScreen() {
           </View>
         </View>
 
-        <View style={styles.card}>
+        <TouchableOpacity style={styles.card /*aqui*/ } onPress={() => router.push("/finance")} >
           <View style={styles.cardHeaderRow}>
             <Text style={styles.cardTitle}>Cálculo Financeiro</Text>
             <TouchableOpacity
@@ -358,7 +358,7 @@ export default function HomeScreen() {
               </Text>
             </View>
           </View>
-        </View>
+        </TouchableOpacity>
 
         <View style={styles.actionButtonsRow}>
           <TouchableOpacity
@@ -374,7 +374,10 @@ export default function HomeScreen() {
             </View>
             <Text style={styles.actionButtonText}>Relatório{"\n"}Diário</Text>
           </TouchableOpacity>
-          <TouchableOpacity style={styles.actionButton}>
+          <TouchableOpacity
+            style={styles.actionButton}
+            onPress={() => router.push("/performance")}
+          >
             <View style={styles.actionIconWrapper}>
               <Ionicons name="bar-chart-outline" size={22} color="#F8FAFC" />
             </View>
