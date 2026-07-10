@@ -28,7 +28,7 @@ export default function FinanceScreen() {
   // Dados Reais (do Banco)
   const [bloqueado, setBloqueado] = useState(false);
   const [qtdVendasHoje, setQtdVendasHoje] = useState(0);
-  const [valorTotalVendido, setValorTotalVendido] = useState(0);
+  const [faturamentoExato, setFaturamentoExato] = useState(0); // Faturamento LIDO DO BANCO
   const [listaMetas, setListaMetas] = useState([]);
 
   // Estados do Formulário Dinâmico
@@ -83,17 +83,17 @@ export default function FinanceScreen() {
       }
       setListaMetas(metas);
 
-      // 2. BUSCA DE DADOS REAIS
+      // 2. BUSCA DE DADOS REAIS E EXATOS
       const vendasRes = await db.getAllAsync(
-        "SELECT COUNT(*) as qtd, SUM(valor_venda) as total_vendido FROM historico_vendas",
+        "SELECT COUNT(id) as qtd, SUM(valor_venda) as total_vendido FROM historico_vendas",
       );
       const qtd = vendasRes[0].qtd || 0;
-      const total = vendasRes[0].total_vendido || 0;
+      const totalFaturamento = vendasRes[0].total_vendido || 0;
 
       setQtdVendasHoje(qtd);
-      setValorTotalVendido(total);
+      setFaturamentoExato(totalFaturamento);
 
-      // Tenta recuperar a regra guardada
+      // Tenta recuperar a regra guardada para preencher os campos
       const configRes = await db.getAllAsync(
         "SELECT motor_financeiro FROM configuracoes LIMIT 1",
       );
@@ -101,6 +101,13 @@ export default function FinanceScreen() {
         try {
           const configSalva = JSON.parse(configRes[0].motor_financeiro);
           if (configSalva.tipo) setTipoComissao(configSalva.tipo);
+          if (configSalva.fixo) setInputValorFixo(configSalva.fixo);
+          if (configSalva.percentual)
+            setInputPercentual(configSalva.percentual);
+          if (configSalva.custo) setInputCusto(configSalva.custo);
+          if (configSalva.bonus) setInputBonus(configSalva.bonus);
+          if (configSalva.integrantes)
+            setInputIntegrantes(configSalva.integrantes);
         } catch (e) {}
       }
     } catch (error) {
@@ -113,23 +120,35 @@ export default function FinanceScreen() {
     let atual = 0;
     let projecao = 0;
 
+    // O Faturamento agora é a soma exata e real de todas as vendas do banco!
+    const faturamentoReal = faturamentoExato;
+
+    // Calcula o ticket médio real para poder fazer as projeções futuras de faturamento
+    const ticketMedio = qtdVendasHoje > 0 ? faturamentoReal / qtdVendasHoje : 0;
+
     // Análise de Metas
-    const ultimaMeta = listaMetas[listaMetas.length - 1].vendas_requeridas;
+    const ultimaMetaObj =
+      listaMetas.length > 0
+        ? listaMetas[listaMetas.length - 1]
+        : { vendas_requeridas: 1 };
+    const ultimaMeta = ultimaMetaObj.vendas_requeridas;
+
+    // Faturamento Projetado Baseado no Desempenho Real
+    const projecaoFaturamento = ultimaMeta * ticketMedio;
+
     let metaAtualObj = null;
     let proxMetaObj = null;
+    let metasBatidas = 0;
 
     for (let i = 0; i < listaMetas.length; i++) {
       if (qtdVendasHoje >= listaMetas[i].vendas_requeridas) {
         metaAtualObj = listaMetas[i];
+        metasBatidas++;
       } else {
-        proxMetaObj = listaMetas[i];
+        if (!proxMetaObj) proxMetaObj = listaMetas[i];
         break;
       }
     }
-
-    const valVendido = valorTotalVendido > 0 ? valorTotalVendido : 1000; // Valor dummy caso não tenha vendas reais ainda
-    const ticketMedio = qtdVendasHoje > 0 ? valVendido / qtdVendasHoje : 100;
-    const projecaoVendasReais = ticketMedio * ultimaMeta;
 
     const valFixoNum = parseFloat(inputValorFixo.replace(",", ".")) || 0;
     const valPercentNum = parseFloat(inputPercentual.replace(",", ".")) || 0;
@@ -139,8 +158,8 @@ export default function FinanceScreen() {
 
     switch (tipoComissao) {
       case "1": // Percentual
-        atual = valVendido * (valPercentNum / 100);
-        projecao = projecaoVendasReais * (valPercentNum / 100);
+        atual = faturamentoReal * (valPercentNum / 100);
+        projecao = projecaoFaturamento * (valPercentNum / 100);
         break;
       case "2": // Fixa
       case "3": // Unitária (Simples)
@@ -148,32 +167,23 @@ export default function FinanceScreen() {
         projecao = ultimaMeta * valFixoNum;
         break;
       case "4": // Escalonada (%)
+        const percentUsado = metasBatidas > 0 ? valBonusNum : valPercentNum;
+        atual = faturamentoReal * (percentUsado / 100);
+        projecao = projecaoFaturamento * (valBonusNum / 100);
+        break;
       case "5": // Escalonada (R$)
-        // Para simplificar no simulador, usamos o valor digitado se atingiu a primeira meta
-        const aplicouEscala = metaAtualObj ? true : false;
-        if (tipoComissao === "4") {
-          atual = aplicouEscala
-            ? valVendido * (valPercentNum / 100)
-            : valVendido * (valPercentNum / 2 / 100);
-          projecao = projecaoVendasReais * (valPercentNum / 100);
-        } else {
-          atual = aplicouEscala
-            ? qtdVendasHoje * valFixoNum
-            : qtdVendasHoje * (valFixoNum / 2);
-          projecao = ultimaMeta * valFixoNum;
-        }
+        const valorUsado = metasBatidas > 0 ? valBonusNum : valFixoNum;
+        atual = qtdVendasHoje * valorUsado;
+        projecao = ultimaMeta * valBonusNum;
         break;
       case "6": // Bônus por Meta
-        const metasBatidas = listaMetas.filter(
-          (m) => qtdVendasHoje >= m.vendas_requeridas,
-        ).length;
         atual = qtdVendasHoje * valFixoNum + metasBatidas * valBonusNum;
         projecao = ultimaMeta * valFixoNum + listaMetas.length * valBonusNum;
         break;
       case "7": // Margem
-        const lucroAtual = valVendido - valCustoNum * qtdVendasHoje;
+        const lucroAtual = faturamentoReal - valCustoNum * qtdVendasHoje;
         atual = lucroAtual > 0 ? lucroAtual * (valPercentNum / 100) : 0;
-        const lucroProj = projecaoVendasReais - valCustoNum * ultimaMeta;
+        const lucroProj = projecaoFaturamento - valCustoNum * ultimaMeta;
         projecao = lucroProj > 0 ? lucroProj * (valPercentNum / 100) : 0;
         break;
       case "8": // Equipe
@@ -185,8 +195,8 @@ export default function FinanceScreen() {
     setResultado({
       atual,
       projecao,
-      metaAtual: metaAtualObj ? metaAtualObj.nome_meta : "Ainda nenhuma",
-      proxMeta: proxMetaObj ? proxMetaObj.nome_meta : "Metas Esgotadas!",
+      metaAtual: metaAtualObj ? metaAtualObj.nome_meta : "Nenhuma alcançada",
+      proxMeta: proxMetaObj ? proxMetaObj.nome_meta : "Todas batidas!",
       faltaProxMeta: proxMetaObj
         ? proxMetaObj.vendas_requeridas - qtdVendasHoje
         : 0,
@@ -210,7 +220,7 @@ export default function FinanceScreen() {
       );
       Alert.alert(
         "Sucesso",
-        "Regra de Cálculo salva! O Dashboard passará a usar esta inteligência.",
+        "Regra de Cálculo salva! O Dashboard usará esta inteligência.",
       );
     } catch (error) {
       console.error(error);
@@ -250,39 +260,57 @@ export default function FinanceScreen() {
         );
       case "4":
         return (
-          <View style={styles.inputGroup}>
-            <Text style={styles.inputLabel}>
-              Percentual Topo - Última Faixa (%)
-            </Text>
-            <TextInput
-              style={styles.input}
-              placeholder="Ex: 10"
-              keyboardType="numeric"
-              value={inputPercentual}
-              onChangeText={setInputPercentual}
-            />
-            <Text style={styles.helperText}>
-              Calcularemos a progressão com base nas suas Metas cadastradas.
-            </Text>
-          </View>
+          <>
+            <View style={styles.inputGroup}>
+              <Text style={styles.inputLabel}>Percentual Base (%)</Text>
+              <TextInput
+                style={styles.input}
+                placeholder="Ex: 5"
+                keyboardType="numeric"
+                value={inputPercentual}
+                onChangeText={setInputPercentual}
+              />
+            </View>
+            <View style={styles.inputGroup}>
+              <Text style={styles.inputLabel}>
+                Percentual Topo (Após bater meta) (%)
+              </Text>
+              <TextInput
+                style={styles.input}
+                placeholder="Ex: 10"
+                keyboardType="numeric"
+                value={inputBonus}
+                onChangeText={setInputBonus}
+              />
+            </View>
+          </>
         );
       case "5":
         return (
-          <View style={styles.inputGroup}>
-            <Text style={styles.inputLabel}>
-              Valor Topo - Última Faixa (R$)
-            </Text>
-            <TextInput
-              style={styles.input}
-              placeholder="Ex: 15.00"
-              keyboardType="numeric"
-              value={inputValorFixo}
-              onChangeText={setInputValorFixo}
-            />
-            <Text style={styles.helperText}>
-              Atingir metas aumentará progressivamente este valor.
-            </Text>
-          </View>
+          <>
+            <View style={styles.inputGroup}>
+              <Text style={styles.inputLabel}>Valor Fixo Base (R$)</Text>
+              <TextInput
+                style={styles.input}
+                placeholder="Ex: 10.00"
+                keyboardType="numeric"
+                value={inputValorFixo}
+                onChangeText={setInputValorFixo}
+              />
+            </View>
+            <View style={styles.inputGroup}>
+              <Text style={styles.inputLabel}>
+                Valor Fixo Topo (Após bater meta) (R$)
+              </Text>
+              <TextInput
+                style={styles.input}
+                placeholder="Ex: 15.00"
+                keyboardType="numeric"
+                value={inputBonus}
+                onChangeText={setInputBonus}
+              />
+            </View>
+          </>
         );
       case "6":
         return (
@@ -299,7 +327,7 @@ export default function FinanceScreen() {
             </View>
             <View style={styles.inputGroup}>
               <Text style={styles.inputLabel}>
-                Valor do Bônus por Meta Atingida (R$)
+                Valor do Bônus a cada Meta (R$)
               </Text>
               <TextInput
                 style={styles.input}
@@ -376,7 +404,7 @@ export default function FinanceScreen() {
     return (
       <View style={styles.container}>
         <Text style={{ color: "#fff", textAlign: "center", marginTop: 100 }}>
-          Carregando validações...
+          Verificando permissões...
         </Text>
       </View>
     );
@@ -417,13 +445,13 @@ export default function FinanceScreen() {
             >
               <View style={{ alignItems: "center" }}>
                 <Text style={styles.dadosReaisNumber}>{qtdVendasHoje}</Text>
-                <Text style={styles.dadosReaisLabel}>Vendas</Text>
+                <Text style={styles.dadosReaisLabel}>Vendas Realizadas</Text>
               </View>
               <View style={{ alignItems: "center" }}>
                 <Text style={styles.dadosReaisNumber}>
-                  R$ {valorTotalVendido.toFixed(2)}
+                  R$ {faturamentoExato.toFixed(2).replace(".", ",")}
                 </Text>
-                <Text style={styles.dadosReaisLabel}>Faturamento</Text>
+                <Text style={styles.dadosReaisLabel}>Faturamento Exato</Text>
               </View>
             </View>
           </View>
@@ -445,7 +473,10 @@ export default function FinanceScreen() {
                   styles.chip,
                   tipoComissao === r.id && styles.chipActive,
                 ]}
-                onPress={() => setTipoComissao(r.id)}
+                onPress={() => {
+                  setTipoComissao(r.id);
+                  setResultado(null); // Limpa o resultado anterior ao trocar a regra
+                }}
               >
                 <Feather
                   name={r.icone}
@@ -476,6 +507,7 @@ export default function FinanceScreen() {
               />
               <Text style={styles.cardTitle}>2. Variáveis do Motor</Text>
             </View>
+
             {renderInputsDinamicos()}
 
             <TouchableOpacity style={styles.calcBtn} onPress={calcularComissao}>
@@ -485,7 +517,7 @@ export default function FinanceScreen() {
                 color="#0EA5E9"
                 style={{ marginRight: 8 }}
               />
-              <Text style={styles.calcBtnText}>Calcular Projeções</Text>
+              <Text style={styles.calcBtnText}>Processar Cálculos</Text>
             </TouchableOpacity>
           </View>
 
@@ -508,7 +540,7 @@ export default function FinanceScreen() {
                 >
                   <Text style={styles.resLabel}>Comissão Atual</Text>
                   <Text style={[styles.resValue, { color: "#F59E0B" }]}>
-                    R$ {resultado.atual.toFixed(2)}
+                    R$ {resultado.atual.toFixed(2).replace(".", ",")}
                   </Text>
                   <Text style={styles.resDesc}>Garantido este mês</Text>
                 </View>
@@ -524,7 +556,7 @@ export default function FinanceScreen() {
                 >
                   <Text style={styles.resLabel}>Projeção Final</Text>
                   <Text style={[styles.resValue, { color: "#10B981" }]}>
-                    R$ {resultado.projecao.toFixed(2)}
+                    R$ {resultado.projecao.toFixed(2).replace(".", ",")}
                   </Text>
                   <Text style={styles.resDesc}>Atingindo a última meta</Text>
                 </View>
@@ -536,7 +568,7 @@ export default function FinanceScreen() {
                   <Text style={styles.metaValue}>{resultado.metaAtual}</Text>
                 </View>
                 <View style={styles.metaRow}>
-                  <Text style={styles.metaLabel}>Próximo Alvo:</Text>
+                  <Text style={styles.metaLabel}>Próximo Alvo de Vendas:</Text>
                   <Text style={styles.metaValue}>{resultado.proxMeta}</Text>
                 </View>
                 <View
@@ -545,7 +577,9 @@ export default function FinanceScreen() {
                     { borderBottomWidth: 0, paddingBottom: 0 },
                   ]}
                 >
-                  <Text style={styles.metaLabel}>Faltam para o Bônus:</Text>
+                  <Text style={styles.metaLabel}>
+                    Faltam para Próxima Meta:
+                  </Text>
                   <Text style={[styles.metaValue, { color: "#EF4444" }]}>
                     {resultado.faltaProxMeta} vendas
                   </Text>
@@ -603,8 +637,13 @@ const styles = StyleSheet.create({
     textTransform: "uppercase",
     letterSpacing: 1,
   },
-  dadosReaisNumber: { color: "#F8FAFC", fontSize: 28, fontWeight: "800" },
-  dadosReaisLabel: { color: "#94A3B8", fontSize: 12, fontWeight: "600" },
+  dadosReaisNumber: { color: "#F8FAFC", fontSize: 26, fontWeight: "800" },
+  dadosReaisLabel: {
+    color: "#94A3B8",
+    fontSize: 12,
+    fontWeight: "600",
+    marginTop: 4,
+  },
 
   sectionTitle: {
     color: "#F8FAFC",
@@ -691,6 +730,7 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     borderWidth: 1,
     alignItems: "center",
+    justifyContent: "center",
   },
   resLabel: {
     color: "#94A3B8",
@@ -699,7 +739,7 @@ const styles = StyleSheet.create({
     textTransform: "uppercase",
     marginBottom: 8,
   },
-  resValue: { fontSize: 24, fontWeight: "800", marginBottom: 4 },
+  resValue: { fontSize: 22, fontWeight: "800", marginBottom: 4 },
   resDesc: { color: "#64748B", fontSize: 11, textAlign: "center" },
 
   metaStatusBox: {

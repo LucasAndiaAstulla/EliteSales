@@ -14,6 +14,7 @@ export default function Layout() {
     <Stack screenOptions={{ headerShown: false }}>
       <Stack.Screen name="index" />
       <Stack.Screen name="finance" />
+      <Stack.Screen name="achievements" />
       <Stack.Screen name="prospects" />
       <Stack.Screen name="report" />
       <Stack.Screen name="settings" />

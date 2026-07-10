@@ -41,6 +41,7 @@ export default function SettingsScreen() {
   // Modais de Inclusão - Produtos
   const [modalProdutoVisivel, setModalProdutoVisivel] = useState(false);
   const [novoProdutoNome, setNovoProdutoNome] = useState("");
+  const [valorBase, setValorBase] = useState(""); // NOVO CAMPO: Preço do Produto
   const [contaParaMeta, setContaParaMeta] = useState(true);
 
   useEffect(() => {
@@ -76,8 +77,9 @@ export default function SettingsScreen() {
 
   const salvarPerfilGeral = async () => {
     try {
+      // CORREÇÃO: Usando UPDATE para não apagar a coluna 'motor_financeiro' acidentalmente!
       await db.runAsync(
-        "INSERT OR REPLACE INTO configuracoes (id, nome_usuario, nicho_mercado, notificacoes, dark_mode, dias_ciclo) VALUES (1, ?, ?, ?, ?, ?)",
+        "UPDATE configuracoes SET nome_usuario = ?, nicho_mercado = ?, notificacoes = ?, dark_mode = ?, dias_ciclo = ? WHERE id = 1",
         [
           nome,
           areaVendas,
@@ -124,11 +126,17 @@ export default function SettingsScreen() {
     try {
       const ePrimeiro = produtos.length === 0 ? 1 : 0;
       await db.runAsync(
-        `INSERT INTO produtos (nome_produto, is_main, conta_para_meta) VALUES (?, ?, ?)`,
-        [novoProdutoNome, ePrimeiro, contaParaMeta ? 1 : 0],
+        `INSERT INTO produtos (nome_produto, valor_base, is_main, conta_para_meta) VALUES (?, ?, ?, ?)`,
+        [
+          novoProdutoNome,
+          parseFloat(valorBase.replace(",", ".")) || 0,
+          ePrimeiro,
+          contaParaMeta ? 1 : 0,
+        ],
       );
       setModalProdutoVisivel(false);
       setNovoProdutoNome("");
+      setValorBase("");
       setContaParaMeta(true);
       carregarDadosConfig();
     } catch (error) {
@@ -270,8 +278,8 @@ export default function SettingsScreen() {
               fontStyle: "italic",
             }}
           >
-            A configuração de comissões e ganhos deve ser feita na área
-            "Financeira".
+            O preço cadastrado aqui alimenta automaticamente o seu Faturamento
+            na área Financeira.
           </Text>
 
           {produtos.map((prod) => (
@@ -296,6 +304,15 @@ export default function SettingsScreen() {
                 />
                 <View style={{ flex: 1 }}>
                   <Text style={styles.itemMainText}>{prod.nome_produto}</Text>
+                  <Text
+                    style={[
+                      styles.itemSubText,
+                      { color: "#0EA5E9", fontWeight: "500" },
+                    ]}
+                  >
+                    Preço: R${" "}
+                    {(prod.valor_base || 0).toFixed(2).replace(".", ",")}
+                  </Text>
 
                   {prod.is_main === 1 && (
                     <Text style={styles.featuredBadgeText}>
@@ -395,6 +412,17 @@ export default function SettingsScreen() {
                   placeholderTextColor="#475569"
                   value={novoProdutoNome}
                   onChangeText={setNovoProdutoNome}
+                />
+
+                {/* NOVO CAMPO DE PREÇO */}
+                <Text style={styles.modalLabel}>Preço de Venda (R$)</Text>
+                <TextInput
+                  style={styles.modalInput}
+                  placeholder="Ex: 120.00"
+                  placeholderTextColor="#475569"
+                  keyboardType="numeric"
+                  value={valorBase}
+                  onChangeText={setValorBase}
                 />
 
                 <View
