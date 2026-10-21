@@ -11,6 +11,7 @@ import {
   Platform,
   Linking,
   Alert,
+  StatusBar,
 } from "react-native";
 import {
   Ionicons,
@@ -40,6 +41,7 @@ export default function DailyReportScreen() {
   // 3. Estados de Ideias Estruturadas
   const [ideiaDescricao, setIdeiaDescricao] = useState("");
   const [ideiaData, setIdeiaData] = useState("");
+  const [ideiaDataFim, setIdeiaDataFim] = useState(""); // NOVO CAMPO: Fim opcional
   const [ideiaContexto, setIdeiaContexto] = useState("");
 
   // 4. Estado de Mindset Evoluído
@@ -104,6 +106,7 @@ export default function DailyReportScreen() {
             setPendencias(parsed.pendencias || "");
             setIdeiaDescricao(parsed.ideiaDescricao || "");
             setIdeiaData(parsed.ideiaData || "");
+            setIdeiaDataFim(parsed.ideiaDataFim || "");
             setIdeiaContexto(parsed.ideiaContexto || "");
           } catch (e) {
             // Fallback caso seja um texto antigo
@@ -123,19 +126,91 @@ export default function DailyReportScreen() {
     setPendencias("");
     setIdeiaDescricao("");
     setIdeiaData("");
+    setIdeiaDataFim("");
     setIdeiaContexto("");
     setHumor("normal");
   };
 
-  // --- MÁSCARA AUTOMÁTICA DE DATA (Ex: 10/12/2026) ---
-  const handleDateChange = (text) => {
-    let formatted = text.replace(/\D/g, ""); // Remove tudo que não é número
-    if (formatted.length > 2)
-      formatted = formatted.replace(/^(\d{2})(\d)/, "$1/$2"); // Coloca a primeira barra
-    if (formatted.length > 5)
-      formatted = formatted.replace(/^(\d{2})\/(\d{2})(\d)/, "$1/$2/$3"); // Coloca a segunda barra
-    setIdeiaData(formatted.substring(0, 10)); // Limita a 10 caracteres
+  const salvarRelatorio = async (
+    totalVendas = 0,
+    payloadPendenciasJson = null,
+  ) => {
+    try {
+      const hoje = new Date().toISOString().split("T")[0];
+
+      // Se payloadPendenciasJson não foi passado, montamos agora
+      const pendenciasData =
+        payloadPendenciasJson ||
+        JSON.stringify({
+          pendencias,
+          ideiaDescricao,
+          ideiaData,
+          ideiaDataFim,
+          ideiaContexto,
+        });
+
+      let totalGeralVendas = totalVendas;
+      if (totalVendas === 0) {
+        produtosComVendas.forEach((p) => {
+          totalGeralVendas += p.count;
+        });
+      }
+
+      await db.runAsync(
+        "INSERT OR REPLACE INTO relatorios_diarios (data_registro, vendas_fechadas, desafios, pendencias, humor) VALUES (?, ?, ?, ?, ?)",
+        [hoje, totalGeralVendas, desafios, pendenciasData, humor],
+      );
+      await db.runAsync("INSERT INTO xp_log (acao, pontos) VALUES (?, ?)", [
+        "relatorio",
+        50,
+      ]);
+
+      // CORREÇÃO: Disparar o Troféu O Estrategista (Troféu 2)
+      const conqCheck = await db.getAllAsync(
+        "SELECT COUNT(*) as qtd FROM conquistas WHERE codigo_trofeu = 'primeiro_relatorio'",
+      );
+      if (conqCheck[0].qtd === 0) {
+        await db.runAsync("INSERT INTO conquistas (codigo_trofeu) VALUES (?)", [
+          "primeiro_relatorio",
+        ]);
+        await db.runAsync("INSERT INTO xp_log (acao, pontos) VALUES (?, ?)", [
+          "conquistas",
+          300,
+        ]);
+        Alert.alert(
+          "🏆 Troféu Desbloqueado!",
+          "O Estrategista! Você planejou o seu primeiro dia! (+300 XP)",
+        );
+      } else {
+        Alert.alert(
+          "Sucesso",
+          "O seu diário de hoje foi salvo. Bom descanso! (+50 XP)",
+        );
+      }
+
+      // Se foi chamado diretamente pelo botão de "Salvar", volta pra Home. Se foi pelo WhatsApp, não volta imediatamente.
+      if (!payloadPendenciasJson) {
+        router.back();
+      }
+    } catch (error) {
+      console.error(error);
+      Alert.alert("Erro", "Falha ao gravar o relatório.");
+    }
   };
+
+  // --- MÁSCARA AUTOMÁTICA DE DATA (Ex: 10/12/2026) ---
+  const formatarDataInput = (text) => {
+    let formatted = text.replace(/\D/g, "");
+    if (formatted.length > 2)
+      formatted = formatted.replace(/^(\d{2})(\d)/, "$1/$2");
+    if (formatted.length > 5)
+      formatted = formatted.replace(/^(\d{2})\/(\d{2})(\d)/, "$1/$2/$3");
+    return formatted.substring(0, 10);
+  };
+
+  const handleDateChange = (text) => setIdeiaData(formatarDataInput(text));
+  const handleDateFimChange = (text) =>
+    setIdeiaDataFim(formatarDataInput(text));
 
   // --- FUNÇÕES DE CONTADOR DINÂMICO ---
   const registrarVendaProduto = async (produto) => {
@@ -183,14 +258,6 @@ export default function DailyReportScreen() {
         month: "2-digit",
       });
 
-      const humoresConfig = {
-        irritado: "😡 Com Raiva / Irritado",
-        triste: "😔 Triste / Desmotivado",
-        normal: "😐 Normal / Focado",
-        feliz: "🙂 Feliz / Satisfeito",
-        motivado: "🚀 Muito Motivado / Voando",
-      };
-
       let projecaoVendasTexto = "";
       let totalGeralVendas = 0;
       produtosComVendas.forEach((p) => {
@@ -201,13 +268,17 @@ export default function DailyReportScreen() {
         projecaoVendasTexto = `▸ Nenhuma venda registrada hoje.%0A`;
       }
 
+      const textoDatas = ideiaDataFim
+        ? `${ideiaData} até ${ideiaDataFim}`
+        : `${ideiaData}`;
+
       const blocoIdeia = ideiaDescricao
-        ? `%0A💡 *IDEIA PARA APLICAR (Alvo: ${ideiaData || "Sem data definida"}):*%0A` +
+        ? `%0A💡 *IDEIA PARA APLICAR (Período: ${ideiaData ? textoDatas : "Sem data"}):*%0A` +
           `▸ Ideia: ${ideiaDescricao}%0A` +
           `▸ Contexto: ${ideiaContexto || "Nenhum contexto adicionado."}%0A`
         : "";
 
-      // MONTAGEM DO TEXTO PROFISSIONAL
+      // MONTAGEM DO TEXTO PROFISSIONAL (SEM O MINDSET)
       const relatorioTexto =
         `✅ *FECHAMENTO DE PLANTÃO* | ${dataHojeFormatada}%0A%0A` +
         `Consultor(a): ${nomeConsultor}%0A` +
@@ -219,24 +290,23 @@ export default function DailyReportScreen() {
         `  ${desafios || "Nenhum desafio reportado."}%0A%0A` +
         `▸ Pendências para amanhã:%0A` +
         `  ${pendencias || "Tudo em dia. Sem pendências."}%0A` +
-        `${blocoIdeia}%0A` +
-        `🧠 *MINDSET DO DIA:* ${humoresConfig[humor]}`;
+        `${blocoIdeia}`;
 
       const url = `whatsapp://send?phone=${numeroGerente}&text=${relatorioTexto}`;
 
-      // Salva no banco compactando os textos em JSON
+      // Salva no banco (Garante que os dados não se perdem antes do Zap)
       const hoje = new Date().toISOString().split("T")[0];
       const payloadPendencias = JSON.stringify({
         pendencias,
         ideiaDescricao,
         ideiaData,
+        ideiaDataFim,
         ideiaContexto,
       });
 
-      await db.runAsync(
-        "INSERT OR REPLACE INTO relatorios_diarios (data_registro, vendas_fechadas, desafios, pendencias, humor) VALUES (?, ?, ?, ?, ?)",
-        [hoje, totalGeralVendas, desafios, payloadPendencias, humor],
-      );
+      // Como o envio de WhatsApp também deve valer como "fazer o relatório", chamamos a função principal aqui!
+      // Atualizamos a variável global 'vendasFechadas' que o salvarRelatorio usa para que não dê erro.
+      await salvarRelatorio(totalGeralVendas, payloadPendencias);
 
       Linking.canOpenURL(url).then((supported) => {
         if (supported) Linking.openURL(url);
@@ -384,7 +454,7 @@ export default function DailyReportScreen() {
 
             <View style={{ flexDirection: "row", gap: 10, marginTop: 12 }}>
               <View style={{ flex: 1 }}>
-                <Text style={styles.inputLabel}>Data Alvo:</Text>
+                <Text style={styles.inputLabel}>Início:</Text>
                 <TextInput
                   style={styles.input}
                   placeholder="DD/MM/AAAA"
@@ -395,16 +465,28 @@ export default function DailyReportScreen() {
                   onChangeText={handleDateChange}
                 />
               </View>
-              <View style={{ flex: 1.5 }}>
-                <Text style={styles.inputLabel}>Contexto Breve:</Text>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.inputLabel}>Fim:</Text>
                 <TextInput
                   style={styles.input}
-                  placeholder="Ex: P/ reativar ex-alunos"
+                  placeholder="DD/MM/AAAA"
                   placeholderTextColor="#475569"
-                  value={ideiaContexto}
-                  onChangeText={setIdeiaContexto}
+                  keyboardType="numeric"
+                  maxLength={10}
+                  value={ideiaDataFim}
+                  onChangeText={handleDateFimChange}
                 />
               </View>
+            </View>
+            <View style={{ marginTop: 12 }}>
+              <Text style={styles.inputLabel}>Contexto Breve:</Text>
+              <TextInput
+                style={styles.input}
+                placeholder="Ex: P/ reativar ex-alunos"
+                placeholderTextColor="#475569"
+                value={ideiaContexto}
+                onChangeText={setIdeiaContexto}
+              />
             </View>
           </View>
 
@@ -517,10 +599,46 @@ export default function DailyReportScreen() {
                 </Text>
               </TouchableOpacity>
             </View>
+
+            {/* NOVO AVISO DE PRIVACIDADE DO MINDSET */}
+            <View style={styles.privacyBadge}>
+              <Ionicons
+                name="lock-closed"
+                size={14}
+                color="#64748B"
+                style={{ marginRight: 6 }}
+              />
+              <Text style={styles.privacyText}>
+                Apenas para você. Seu humor fica salvo localmente para
+                estatísticas e não vai para o WhatsApp.
+              </Text>
+            </View>
           </View>
 
           {/* BOTÃO FINALIZAR */}
           <View style={styles.actionContainer}>
+            <TouchableOpacity
+              style={[
+                styles.sendBtn,
+                {
+                  backgroundColor: "rgba(255,255,255,0.05)",
+                  marginBottom: 12,
+                  borderWidth: 1,
+                  borderColor: "rgba(255,255,255,0.1)",
+                },
+              ]}
+              onPress={() => salvarRelatorio()}
+            >
+              <Ionicons
+                name="save-outline"
+                size={20}
+                color="#F8FAFC"
+                style={{ marginRight: 8 }}
+              />
+              <Text style={[styles.sendBtnText, { color: "#F8FAFC" }]}>
+                Apenas Salvar no App
+              </Text>
+            </TouchableOpacity>
             <TouchableOpacity
               style={styles.sendBtn}
               onPress={enviarParaGerente}
@@ -543,7 +661,11 @@ export default function DailyReportScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: "#0F172A" },
+  container: {
+    flex: 1,
+    backgroundColor: "#0F172A",
+    paddingTop: Platform.OS === "android" ? StatusBar.currentHeight : 0,
+  },
   header: {
     flexDirection: "row",
     alignItems: "center",
@@ -659,6 +781,17 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     textTransform: "uppercase",
   },
+  privacyBadge: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    backgroundColor: "rgba(255,255,255,0.02)",
+    padding: 10,
+    borderRadius: 10,
+    marginTop: 16,
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.05)",
+  },
+  privacyText: { flex: 1, color: "#64748B", fontSize: 11, lineHeight: 16 },
 
   // Cores ativas do Mood
   moodBtnActiveIrritado: {

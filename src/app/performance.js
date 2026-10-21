@@ -1,4 +1,4 @@
-import React, { useState, useCallback } from "react";
+import React, { useState, useCallback, useRef, useEffect } from "react";
 import {
   StyleSheet,
   Text,
@@ -8,6 +8,9 @@ import {
   SafeAreaView,
   Dimensions,
   Modal,
+  Platform,
+  StatusBar,
+  Alert,
 } from "react-native";
 import {
   Ionicons,
@@ -18,54 +21,83 @@ import {
 import { useRouter, useFocusEffect } from "expo-router";
 import * as SQLite from "expo-sqlite";
 import { LineChart } from "react-native-chart-kit";
-import { Calendar, LocaleConfig } from "react-native-calendars"; // NOVA BIBLIOTECA DO CALENDÁRIO
-
-// Configuração do Calendário para Português
-LocaleConfig.locales["pt-br"] = {
-  monthNames: [
-    "Janeiro",
-    "Fevereiro",
-    "Março",
-    "Abril",
-    "Maio",
-    "Junho",
-    "Julho",
-    "Agosto",
-    "Setembro",
-    "Outubro",
-    "Novembro",
-    "Dezembro",
-  ],
-  monthNamesShort: [
-    "Jan",
-    "Fev",
-    "Mar",
-    "Abr",
-    "Mai",
-    "Jun",
-    "Jul",
-    "Ago",
-    "Set",
-    "Out",
-    "Nov",
-    "Dez",
-  ],
-  dayNames: [
-    "Domingo",
-    "Segunda",
-    "Terça",
-    "Quarta",
-    "Quinta",
-    "Sexta",
-    "Sábado",
-  ],
-  dayNamesShort: ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"],
-  today: "Hoje",
-};
-LocaleConfig.defaultLocale = "pt-br";
 
 const db = SQLite.openDatabaseSync("elitesales.db");
 const { width } = Dimensions.get("window");
+
+// O nosso banco de dados fixo com o Playbook de Vendas
+const DICIONARIO_DICAS = [
+  {
+    id: "dica_1",
+    titulo: "O Poder do Silêncio",
+    texto:
+      "Após fazer a pergunta de fechamento ou apresentar o preço final, cale-se imediatamente. O primeiro que falar, perde. O silêncio gera um 'desconforto positivo' e transfere a responsabilidade da decisão para o cliente.",
+    fonte: "A Bíblia das Vendas (Jeffrey Gitomer)",
+  },
+  {
+    id: "dica_2",
+    titulo: "Aversão à Perda",
+    texto:
+      "O cérebro tem o dobro da motivação para não perder algo do que para ganhar algo do mesmo valor. Em vez de dizer 'Comprando hoje você ganha X', tente 'Se deixarmos para amanhã, você perde a chance de ter X'.",
+    fonte: "As Armas da Persuasão (Robert Cialdini)",
+  },
+  {
+    id: "dica_3",
+    titulo: "Isolando a Objeção",
+    texto:
+      "Quando o cliente diz 'Está caro', não dê desconto. Isole a objeção: 'Se o preço não fosse um problema, este produto resolve o que você precisa?'. Se disser sim, negocie. Se disser não, o problema é percepção de valor.",
+    fonte: "SPIN Selling (Neil Rackham)",
+  },
+  {
+    id: "dica_4",
+    titulo: "Quebra de Padrão (Cold Call)",
+    texto:
+      "Não comece perguntando 'Tudo bem com o senhor?'. Quebre o padrão. Diga: 'Olá João, sei que não esperava a minha ligação. Posso roubar-lhe 30 segundos para explicar o motivo de forma direta?'",
+    fonte: "Receita Previsível (Aaron Ross)",
+  },
+  {
+    id: "dica_5",
+    titulo: "Vender é Ouvir",
+    texto:
+      "Nas negociações de maior sucesso, o vendedor fala 46% do tempo e o cliente 54%. Não faça discursos. Faça 'Perguntas Abertas' (Como, O que, Por que) para fazer o cliente expor a própria dor.",
+    fonte: "Gong.io / A Arte de Fazer Acontecer",
+  },
+  {
+    id: "dica_6",
+    titulo: "O Espelhamento (Rapport)",
+    texto:
+      "Repita, em tom de pergunta, as últimas 3 palavras que o cliente disse. Cliente: 'Estou preocupado com o prazo'. Você: 'Com o prazo?'. O cliente vai instintivamente explicar-se melhor e sentir-se ouvido.",
+    fonte: "Negocie Como Se a Vida Dependesse Disso (Chris Voss)",
+  },
+  {
+    id: "dica_7",
+    titulo: "Ancoragem de Preço",
+    texto:
+      "O cérebro não sabe o que é caro ou barato sem comparação. Apresente sempre a sua opção mais cara primeiro. Quando o cliente vir a opção padrão em seguida, ela parecerá muito mais barata e justa.",
+    fonte: "Previsivelmente Irracional (Dan Ariely)",
+  },
+  {
+    id: "dica_8",
+    titulo: "A Fortuna está no Follow-up",
+    texto:
+      "80% das vendas exigem 5 ou mais contatos após a 1ª reunião. 44% dos vendedores desistem após o 1º 'não'. O seu maior diferencial não é o talento, é a persistência.",
+    fonte: "Prospecção Fanática (Jeb Blount)",
+  },
+  {
+    id: "dica_9",
+    titulo: "Fuga da Dor vs Busca pelo Prazer",
+    texto:
+      "Os seres humanos movem-se para fugir da dor ou buscar o prazer. Se ele quer 'fugir da dor', mostre como o seu produto o salva de um problema grave. Isso converte mais rápido do que prometer um cenário perfeito.",
+    fonte: "Neurovendas (Tony Robbins)",
+  },
+  {
+    id: "dica_10",
+    titulo: "Postura e Desapego",
+    texto:
+      "Nunca demonstre fome pela venda. Tenha a postura de um médico: você dá um diagnóstico e receita a solução. Se o paciente não quiser tomar o remédio, o problema é dele, não seu.",
+    fonte: "Metodologia Sandler Training",
+  },
+];
 
 export default function PerformanceScreen() {
   const router = useRouter();
@@ -76,68 +108,133 @@ export default function PerformanceScreen() {
   const [recorde, setRecorde] = useState(0);
   const [mediaSemanal, setMediaSemanal] = useState(0);
   const [iniciativas, setIniciativas] = useState(0);
-  const [insightInteligente, setInsightInteligente] = useState(
-    "A analisar os seus dados...",
-  );
   const [humorInsight, setHumorInsight] = useState("");
 
-  // Estados do Calendário e Mentor
-  const [markedDates, setMarkedDates] = useState({});
-  const [dicaMentor, setDicaMentor] = useState(
-    "Carregando dicas de alta performance...",
-  );
+  // Estados dos Insights Diários
+  const [dicasLidas, setDicasLidas] = useState([]);
+  const [dicasBaseIndex, setDicasBaseIndex] = useState(0);
+  const [modalDicaVisivel, setModalDicaVisivel] = useState(false);
+  const [dicaSelecionada, setDicaSelecionada] = useState(null);
+  const [timerAtivo, setTimerAtivo] = useState(0);
 
-  // Estados do Modal do Calendário
-  const [modalDiaVisivel, setModalDiaVisivel] = useState(false);
-  const [infoDiaSelecionado, setInfoDiaSelecionado] = useState(null);
+  const timerRef = useRef(null);
 
   useFocusEffect(
     useCallback(() => {
       carregarAnaliseDeDados();
+      carregarDicasLidas();
     }, []),
   );
 
+  useEffect(() => {
+    return () => {
+      if (timerRef.current) clearInterval(timerRef.current);
+    };
+  }, []);
+
+  const coletarRecompensa = async () => {
+    if (!dicaSelecionada) return;
+    try {
+      if (!dicasLidas.includes(dicaSelecionada.id)) {
+        await db.runAsync(
+          "INSERT INTO mentor_dicas_lidas (id_dica) VALUES (?)",
+          [dicaSelecionada.id],
+        );
+        await db.runAsync("INSERT INTO xp_log (acao, pontos) VALUES (?, ?)", [
+          "mentor",
+          50,
+        ]);
+
+        const novasLidas = [...dicasLidas, dicaSelecionada.id];
+        setDicasLidas(novasLidas);
+
+        // CORREÇÃO: Troféu Épico com segurança
+        if (novasLidas.length === 10) {
+          const resultConq = await db.runAsync(
+            "INSERT OR IGNORE INTO conquistas (codigo_trofeu) VALUES (?)",
+            ["leitura_mentor"],
+          );
+          if (resultConq.changes > 0) {
+            await db.runAsync(
+              "INSERT INTO xp_log (acao, pontos) VALUES (?, ?)",
+              ["conquistas", 1000],
+            );
+            Alert.alert(
+              "🏆 Troféu Épico!",
+              "Mente Brilhante! Você leu as 10 Pílulas de Sabedoria! (+1000 XP)",
+            );
+          }
+        }
+      }
+      setModalDicaVisivel(false);
+      setDicaSelecionada(null);
+    } catch (error) {
+      console.error("Erro:", error);
+    }
+  };
+
+  const carregarDicasLidas = async () => {
+    try {
+      await db.runAsync(`
+        CREATE TABLE IF NOT EXISTS mentor_dicas_lidas (
+          id_dica TEXT PRIMARY KEY,
+          data_leitura TEXT DEFAULT (date('now', 'localtime'))
+        )
+      `);
+      const lidasRes = await db.getAllAsync(
+        "SELECT id_dica, data_leitura FROM mentor_dicas_lidas",
+      );
+
+      let dataCheck = new Date();
+      dataCheck = new Date(
+        dataCheck.getTime() - dataCheck.getTimezoneOffset() * 60000,
+      );
+      const hoje = dataCheck.toISOString().split("T")[0];
+
+      const readIds = [];
+      let readBeforeToday = 0;
+
+      lidasRes.forEach((item) => {
+        readIds.push(item.id_dica);
+        const dataLeitura = item.data_leitura
+          ? item.data_leitura.substring(0, 10)
+          : "";
+        if (dataLeitura !== hoje && dataLeitura !== "") {
+          readBeforeToday++;
+        }
+      });
+
+      // Avança a vitrine de 2 em 2 com base nos dias passados
+      const paresLidosAntesDeHoje = Math.floor(readBeforeToday / 2);
+      const startIndex = Math.min(
+        paresLidosAntesDeHoje * 2,
+        Math.max(0, DICIONARIO_DICAS.length - 2),
+      );
+
+      setDicasLidas(readIds);
+      setDicasBaseIndex(startIndex);
+    } catch (e) {
+      console.error("Erro ao carregar dicas lidas:", e);
+    }
+  };
+
   const carregarAnaliseDeDados = async () => {
     try {
-      // 1. DADOS DO GRÁFICO (Vendas por Dia da Semana)
-      const vendas = await db.getAllAsync(
-        "SELECT data_venda FROM historico_vendas",
-      );
+      const vendas = await db.getAllAsync(`
+        SELECT hv.data_venda, p.nome_produto 
+        FROM historico_vendas hv 
+        LEFT JOIN produtos p ON hv.produto_id = p.id
+      `);
+
       const contagemDias = [0, 0, 0, 0, 0, 0, 0];
-
       const relatorios = await db.getAllAsync(
-        "SELECT data_registro, vendas_fechadas, pendencias FROM relatorios_diarios",
+        "SELECT data_registro, vendas_fechadas FROM relatorios_diarios",
       );
-
-      // Objeto para armazenar as marcações do calendário
-      let marks = {};
 
       vendas.forEach((v) => {
         const dataObj = new Date(v.data_venda + "T12:00:00");
         const diaSemana = dataObj.getDay();
         if (!isNaN(diaSemana)) contagemDias[diaSemana]++;
-
-        // Lógica do Calendário (Heatmap de Vendas)
-        if (!marks[v.data_venda]) {
-          marks[v.data_venda] = {
-            customStyles: {
-              container: { backgroundColor: "rgba(16, 185, 129, 0.2)" },
-              text: { color: "#10B981", fontWeight: "bold" },
-            },
-            vendasDia: 0,
-          };
-        }
-        marks[v.data_venda].vendasDia++;
-
-        // Intensifica a cor verde dependendo do número de vendas (Heatmap)
-        const intensidade = Math.min(
-          0.2 + marks[v.data_venda].vendasDia * 0.15,
-          0.9,
-        );
-        marks[v.data_venda].customStyles.container.backgroundColor =
-          `rgba(16, 185, 129, ${intensidade})`;
-        if (intensidade > 0.5)
-          marks[v.data_venda].customStyles.text.color = "#0F172A"; // Contraste
       });
 
       if (Math.max(...contagemDias) > 0) setChartData(contagemDias);
@@ -157,37 +254,6 @@ export default function PerformanceScreen() {
       });
       setMelhorDia(contagemDias[maxIdx] > 0 ? nomesDias[maxIdx] : "-");
 
-      // 2. LÓGICA DO CALENDÁRIO (Pins de Ideias)
-      relatorios.forEach((r) => {
-        if (r.pendencias) {
-          try {
-            const parsed = JSON.parse(r.pendencias);
-            if (parsed.ideiaData && parsed.ideiaData.length === 10) {
-              // Converte DD/MM/AAAA para YYYY-MM-DD
-              const dataFormatada = parsed.ideiaData
-                .split("/")
-                .reverse()
-                .join("-");
-
-              if (!marks[dataFormatada]) {
-                marks[dataFormatada] = {
-                  customStyles: { container: {}, text: { color: "#F8FAFC" } },
-                };
-              }
-              // Adiciona o Pin (Ponto Dourado)
-              marks[dataFormatada].marked = true;
-              marks[dataFormatada].dotColor = "#F59E0B";
-              marks[dataFormatada].ideiaDescricao = parsed.ideiaDescricao;
-              marks[dataFormatada].ideiaContexto = parsed.ideiaContexto;
-            }
-          } catch (e) {
-            /* Compatibilidade */
-          }
-        }
-      });
-      setMarkedDates(marks);
-
-      // 3. ANÁLISE DE MINDSET
       const humoresRes = await db.getAllAsync(`
         SELECT humor, AVG(vendas_fechadas) as media_vendas 
         FROM relatorios_diarios 
@@ -200,12 +266,11 @@ export default function PerformanceScreen() {
         const h = humoresRes[0].humor;
         const texto =
           h === "feliz" || h === "motivado"
-            ? `O seu estado emocional positivo tem impactado diretamente nas suas conversões.`
-            : `Você tem fechado mais vendas mesmo em dias difíceis. Isso mostra resiliência!`;
+            ? `O seu estado emocional positivo tem impactado diretamente nas suas conversões. A sua taxa de conversão aumenta quando está feliz.`
+            : `Você tem fechado mais vendas mesmo em dias difíceis. Isso mostra que a sua disciplina supera a sua motivação!`;
         setHumorInsight(texto);
       }
 
-      // 4. RECORDE, MÉDIA E INICIATIVAS
       let maiorVendaNumUnicoDia = 0;
       let somaTotalRelatorios = 0;
 
@@ -225,68 +290,34 @@ export default function PerformanceScreen() {
       const leadsRes = await db.getAllAsync(
         "SELECT COUNT(*) as count FROM leads",
       );
-      const leadsCount = leadsRes[0].count;
-      setIniciativas(leadsCount);
-
-      // 5. GERADOR DE INSIGHT INTELIGENTE
-      if (vendas.length === 0) {
-        setInsightInteligente(
-          "Ainda não registou vendas. Comece a prospectar para gerar gráficos!",
-        );
-      } else if (contagemDias[maxIdx] > 5) {
-        setInsightInteligente(
-          `Excelente ritmo! As suas estratégias de ${nomesDias[maxIdx]} estão a gerar picos de conversão.`,
-        );
-      } else {
-        setInsightInteligente(
-          "Desempenho estável. Foco em aumentar o volume de leads para gerar mais picos de vendas.",
-        );
-      }
-
-      // 6. MENTOR VIRTUAL (Dicas Baseadas em Dados)
-      const dicasGerais = [
-        "A venda começa quando o cliente diz não. Entenda a objeção! (As Armas da Persuasão)",
-        "Foque em resolver o problema do cliente, não apenas em fechar a venda. (SPIN Selling)",
-        "Pequenos 'sim' ao longo da conversa levam ao 'SIM' final. Conduza o diálogo.",
-        "Ouvir é mais importante do que falar. Deixe o cliente revelar a sua verdadeira dor.",
-      ];
-
-      if (leadsCount < 5) {
-        setDicaMentor(
-          "O seu CRM tem poucos leads. Lembre-se: 'A prospecção é o oxigénio do funil de vendas'. Reserve 1 hora amanhã só para encontrar novos clientes!",
-        );
-      } else if (maiorVendaNumUnicoDia > 0 && calcMediaSemanal < 3) {
-        setDicaMentor(
-          "Sabe como fechar negócios, mas o volume está baixo. Foco na constância: 'Pequenas ações diárias superam grandes picos esporádicos.'",
-        );
-      } else if (calcMediaSemanal >= 10) {
-        setDicaMentor(
-          "Ritmo excelente! A regra agora é: 'Mantenha o pipeline cheio e peça indicações aos clientes que acabaram de fechar.'",
-        );
-      } else {
-        setDicaMentor(
-          dicasGerais[Math.floor(Math.random() * dicasGerais.length)],
-        );
-      }
+      setIniciativas(leadsRes[0].count);
     } catch (error) {
       console.error("Erro ao carregar análise: ", error);
     }
   };
 
-  const handleDayPress = (day) => {
-    const detalhes = markedDates[day.dateString];
-    if (detalhes && (detalhes.vendasDia > 0 || detalhes.ideiaDescricao)) {
-      setInfoDiaSelecionado({
-        data: day.dateString.split("-").reverse().join("/"),
-        vendas: detalhes.vendasDia || 0,
-        ideia: detalhes.ideiaDescricao || null,
-        contexto: detalhes.ideiaContexto || null,
-      });
-      setModalDiaVisivel(true);
+  const abrirCartaDica = (dica) => {
+    setDicaSelecionada(dica);
+    setModalDicaVisivel(true);
+
+    if (!dicasLidas.includes(dica.id)) {
+      setTimerAtivo(3);
+      timerRef.current = setInterval(() => {
+        setTimerAtivo((prev) => {
+          if (prev <= 1) {
+            clearInterval(timerRef.current);
+            return 0;
+          }
+          return prev - 1;
+        });
+      }, 1000);
+    } else {
+      setTimerAtivo(0);
     }
   };
 
-  // Configuração Visual do Gráfico
+  
+
   const chartConfig = {
     backgroundColor: "#1E293B",
     backgroundGradientFrom: "#1E293B",
@@ -302,6 +333,11 @@ export default function PerformanceScreen() {
     },
   };
 
+  const dicasDoDia = DICIONARIO_DICAS.slice(dicasBaseIndex, dicasBaseIndex + 2);
+  const lidasHojeCount = dicasDoDia.filter((d) =>
+    dicasLidas.includes(d.id),
+  ).length;
+
   return (
     <SafeAreaView style={styles.container}>
       <View style={styles.header}>
@@ -311,7 +347,7 @@ export default function PerformanceScreen() {
         >
           <Ionicons name="arrow-back" size={24} color="#F8FAFC" />
         </TouchableOpacity>
-        <Text style={styles.headerTitle}>Analytics Avançado</Text>
+        <Text style={styles.headerTitle}>Visão Estratégica</Text>
         <View style={{ width: 40 }} />
       </View>
 
@@ -319,88 +355,81 @@ export default function PerformanceScreen() {
         contentContainerStyle={styles.scrollContainer}
         showsVerticalScrollIndicator={false}
       >
-        {/* MENTOR VIRTUAL (Coach Integrado) */}
-        <View style={styles.mentorBox}>
-          <View style={styles.mentorIconWrapper}>
-            <MaterialCommunityIcons
-              name="school-outline"
-              size={26}
-              color="#0EA5E9"
-            />
-          </View>
-          <View style={styles.insightTexts}>
-            <Text style={styles.mentorTitle}>Dica do Mentor</Text>
-            <Text style={styles.insightDescription}>{dicaMentor}</Text>
-          </View>
-        </View>
-
-        {/* INSIGHT INTELIGENTE */}
-        <View style={styles.insightBox}>
-          <View style={styles.insightIconWrapper}>
-            <Ionicons name="bulb" size={22} color="#F59E0B" />
-          </View>
-          <View style={styles.insightTexts}>
-            <Text style={styles.insightTitle}>Resumo Inteligente</Text>
-            <Text style={styles.insightDescription}>{insightInteligente}</Text>
-          </View>
-        </View>
-
-        {/* CALENDÁRIO ESTRATÉGICO (Ideias x Vendas) */}
-        <View style={styles.chartCard}>
-          <Text style={styles.chartCardTitle}>Calendário Estratégico</Text>
-          <Text style={styles.chartCardSubtitle}>
-            Acompanhe o impacto das suas ideias nas vendas
-          </Text>
-
-          <Calendar
-            markingType={"custom"}
-            markedDates={markedDates}
-            onDayPress={handleDayPress}
-            theme={{
-              calendarBackground: "transparent",
-              textSectionTitleColor: "#94A3B8",
-              selectedDayBackgroundColor: "#10B981",
-              selectedDayTextColor: "#ffffff",
-              todayTextColor: "#0EA5E9",
-              dayTextColor: "#F8FAFC",
-              textDisabledColor: "#334155",
-              monthTextColor: "#F8FAFC",
-              arrowColor: "#10B981",
-              textDayFontWeight: "500",
-              textMonthFontWeight: "bold",
-            }}
-            style={{ borderRadius: 12, marginTop: 10 }}
+        {/* =========================================================
+            PÍLULAS DE SABEDORIA (NOVA ESTÉTICA SOFT)
+        ========================================================= */}
+        <View style={styles.academyHeader}>
+          <Ionicons
+            name="sparkles"
+            size={20}
+            color="#0EA5E9"
+            style={{ marginRight: 8 }}
           />
-          <View style={styles.calendarLegend}>
-            <View style={styles.legendItem}>
-              <View
-                style={[
-                  styles.legendColor,
-                  { backgroundColor: "rgba(16, 185, 129, 0.4)" },
-                ]}
-              />
-              <Text style={styles.legendText}>Vendas (Heatmap)</Text>
-            </View>
-            <View style={styles.legendItem}>
-              <View
-                style={[
-                  styles.legendColor,
-                  {
-                    backgroundColor: "#F59E0B",
-                    borderRadius: 10,
-                    width: 8,
-                    height: 8,
-                  },
-                ]}
-              />
-              <Text style={styles.legendText}>Ideia Projetada</Text>
-            </View>
-          </View>
+          <Text style={styles.sectionLabelAcademy}>Pílulas de Sabedoria</Text>
         </View>
 
-        {/* GRÁFICO DE TENDÊNCIAS */}
-        <View style={styles.chartCard}>
-          <Text style={styles.chartCardTitle}>Curva de Conversão Semanal</Text>
+        <View style={styles.academySubHeader}>
+          <Text style={styles.academySubText}>
+            Pequenos insights para ler quando tiver um tempo livre.
+          </Text>
+        </View>
+
+        <View style={styles.cardsRow}>
+          {dicasDoDia.map((dica) => {
+            const isLida = dicasLidas.includes(dica.id);
+
+            return (
+              <TouchableOpacity
+                key={dica.id}
+                style={[styles.dicaCard, !isLida && styles.dicaCardUnread]}
+                onPress={() => abrirCartaDica(dica)}
+                activeOpacity={0.8}
+              >
+                {!isLida ? (
+                  <View style={styles.dicaConteudoSecreto}>
+                    <View style={styles.iconGlowBox}>
+                      <Ionicons name="bulb-outline" size={28} color="#38BDF8" />
+                    </View>
+                    <Text style={styles.dicaTituloSecreto}>
+                      Revelar Insight
+                    </Text>
+                    <Text style={styles.xpSubText}>+50 XP ao ler</Text>
+                  </View>
+                ) : (
+                  <View style={styles.dicaConteudoAberto}>
+                    <View style={styles.dicaIconBox}>
+                      <Ionicons name="bulb" size={18} color="#10B981" />
+                    </View>
+                    <Text style={styles.dicaTitulo} numberOfLines={2}>
+                      {dica.titulo}
+                    </Text>
+                    <Text style={styles.dicaStatus}>Absorvido ✓</Text>
+                  </View>
+                )}
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+
+        {lidasHojeCount === 2 && (
+          <View style={styles.successMessage}>
+            <Ionicons
+              name="planet-outline"
+              size={18}
+              color="#38BDF8"
+              style={{ marginRight: 8 }}
+            />
+            <Text style={styles.successMessageText}>
+              Você absorveu os insights de hoje. Novas ideias aguardam amanhã!
+            </Text>
+          </View>
+        )}
+
+        {/* =========================================================
+            GRÁFICO
+        ========================================================= */}
+        <View style={[styles.chartCard, { marginTop: 12 }]}>
+          <Text style={styles.chartCardTitle}>Curva de Fechamento</Text>
           <Text style={styles.chartCardSubtitle}>
             Volume de vendas por dia da semana
           </Text>
@@ -410,19 +439,29 @@ export default function PerformanceScreen() {
               labels: ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"],
               datasets: [{ data: chartData }],
             }}
-            width={width - 64}
+            width={width - 48}
             height={200}
             yAxisInterval={1}
-            chartConfig={chartConfig}
+            chartConfig={{
+              ...chartConfig,
+              formatYLabel: (yValue) => Math.round(yValue).toString(),
+            }}
             bezier
-            style={styles.graphStyle}
+            style={[styles.graphStyle, { marginLeft: -12 }]}
             withVerticalLines={false}
           />
         </View>
 
-        {/* MÉTRICAS CHAVE */}
-        <Text style={styles.sectionLabel}>
-          Indicadores de Performance (KPIs)
+        {/* =========================================================
+            KPIs
+        ========================================================= */}
+        <Text
+          style={[
+            styles.sectionLabel,
+            { marginLeft: 4, marginTop: 4, marginBottom: 12 },
+          ]}
+        >
+          Indicadores de Performance
         </Text>
         <View style={styles.kpiGrid}>
           <View style={styles.kpiCard}>
@@ -454,11 +493,13 @@ export default function PerformanceScreen() {
               <Feather name="trending-up" size={18} color="#F59E0B" />
             </View>
             <Text style={styles.kpiValue}>{mediaSemanal}</Text>
-            <Text style={styles.kpiLabel}>Média Semanal</Text>
+            <Text style={styles.kpiLabel}>Média Diária</Text>
           </View>
         </View>
 
-        {/* ANÁLISE DE MINDSET */}
+        {/* =========================================================
+            MINDSET
+        ========================================================= */}
         {humorInsight ? (
           <View style={styles.mindsetCard}>
             <Text style={styles.mindsetTitle}>Inteligência Emocional</Text>
@@ -478,52 +519,72 @@ export default function PerformanceScreen() {
         ) : null}
       </ScrollView>
 
-      {/* MODAL DE DETALHES DO DIA DO CALENDÁRIO */}
+      {/* =========================================================
+          MODAL DE LEITURA
+      ========================================================= */}
       <Modal
-        animationType="fade"
+        animationType="slide"
         transparent={true}
-        visible={modalDiaVisivel}
-        onRequestClose={() => setModalDiaVisivel(false)}
+        visible={modalDicaVisivel}
+        onRequestClose={() => setModalDicaVisivel(false)}
       >
         <View style={styles.modalOverlay}>
           <View style={styles.modalContent}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Resumo do Dia</Text>
-              <Text style={styles.modalDate}>{infoDiaSelecionado?.data}</Text>
-            </View>
+            <View style={styles.modalDragHandle} />
 
-            <View style={styles.modalBody}>
-              <View style={styles.modalRow}>
-                <Ionicons name="cart" size={20} color="#10B981" />
-                <Text style={styles.modalRowText}>
-                  Vendas realizadas:{" "}
-                  <Text style={{ fontWeight: "bold", color: "#10B981" }}>
-                    {infoDiaSelecionado?.vendas}
+            {dicaSelecionada && (
+              <>
+                <View style={styles.modalDicaHeader}>
+                  <Ionicons
+                    name="bulb-outline"
+                    size={28}
+                    color="#38BDF8"
+                    style={{ marginRight: 12 }}
+                  />
+                  <Text style={styles.modalDicaTitle}>
+                    {dicaSelecionada.titulo}
                   </Text>
-                </Text>
-              </View>
-
-              {infoDiaSelecionado?.ideia && (
-                <View style={styles.modalIdeaBox}>
-                  <Text style={styles.modalIdeaLabel}>💡 Ideia Projetada:</Text>
-                  <Text style={styles.modalIdeaText}>
-                    {infoDiaSelecionado?.ideia}
-                  </Text>
-                  {infoDiaSelecionado?.contexto && (
-                    <Text style={styles.modalIdeaContext}>
-                      Contexto: {infoDiaSelecionado?.contexto}
-                    </Text>
-                  )}
                 </View>
-              )}
-            </View>
 
-            <TouchableOpacity
-              style={styles.modalCloseBtn}
-              onPress={() => setModalDiaVisivel(false)}
-            >
-              <Text style={styles.modalCloseBtnText}>Fechar</Text>
-            </TouchableOpacity>
+                <ScrollView style={{ maxHeight: 250, marginBottom: 20 }}>
+                  <Text style={styles.modalDicaTexto}>
+                    {dicaSelecionada.texto}
+                  </Text>
+                </ScrollView>
+
+                <View style={styles.modalFonteBox}>
+                  <Feather name="book-open" size={14} color="#94A3B8" />
+                  <Text style={styles.modalFonteText}>
+                    Fonte: {dicaSelecionada.fonte}
+                  </Text>
+                </View>
+
+                {timerAtivo > 0 ? (
+                  <View style={styles.btnDicaBloqueado}>
+                    <Ionicons
+                      name="hourglass-outline"
+                      size={18}
+                      color="#64748B"
+                    />
+                    <Text style={styles.btnDicaTextoBloqueado}>
+                      Absorvendo... ({timerAtivo}s)
+                    </Text>
+                  </View>
+                ) : (
+                  <TouchableOpacity
+                    style={styles.btnDicaLiberado}
+                    onPress={coletarRecompensa}
+                  >
+                    <Ionicons name="sparkles" size={18} color="#0F172A" />
+                    <Text style={styles.btnDicaTextoLiberado}>
+                      {dicasLidas.includes(dicaSelecionada.id)
+                        ? "Fechar"
+                        : "Inspirador! (+50 XP)"}
+                    </Text>
+                  </TouchableOpacity>
+                )}
+              </>
+            )}
           </View>
         </View>
       </Modal>
@@ -532,7 +593,11 @@ export default function PerformanceScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: "#0F172A" },
+  container: {
+    flex: 1,
+    backgroundColor: "#0F172A",
+    paddingTop: Platform.OS === "android" ? StatusBar.currentHeight : 0,
+  },
   header: {
     flexDirection: "row",
     alignItems: "center",
@@ -551,64 +616,107 @@ const styles = StyleSheet.create({
   },
   scrollContainer: { padding: 16, paddingBottom: 40 },
 
-  // MENTOR E INSIGHT BOX
-  mentorBox: {
+  // --- ACADEMIA DE VENDAS (SOFT UI) ---
+  academyHeader: {
     flexDirection: "row",
-    backgroundColor: "rgba(14, 165, 233, 0.1)",
-    padding: 16,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: "rgba(14, 165, 233, 0.2)",
-    marginBottom: 12,
     alignItems: "center",
-  },
-  mentorIconWrapper: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    backgroundColor: "rgba(14, 165, 233, 0.2)",
-    alignItems: "center",
-    justifyContent: "center",
-    marginRight: 14,
-  },
-  mentorTitle: {
-    color: "#0EA5E9",
-    fontSize: 13,
-    fontWeight: "700",
     marginBottom: 4,
-    textTransform: "uppercase",
+    marginLeft: 4,
+  },
+  sectionLabelAcademy: { color: "#F8FAFC", fontSize: 18, fontWeight: "800" },
+
+  academySubHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    marginBottom: 16,
+    marginLeft: 4,
+  },
+  academySubText: { color: "#64748B", fontSize: 13, flex: 1 },
+
+  cardsRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    marginBottom: 8,
+  },
+  dicaCard: {
+    flex: 1,
+    height: 140,
+    borderRadius: 16,
+    backgroundColor: "#1E293B",
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.05)",
+    justifyContent: "center",
+    marginHorizontal: 4,
   },
 
-  insightBox: {
-    flexDirection: "row",
-    backgroundColor: "rgba(245, 158, 11, 0.1)",
-    padding: 16,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: "rgba(245, 158, 11, 0.2)",
-    marginBottom: 20,
-    alignItems: "center",
+  dicaCardUnread: {
+    backgroundColor: "#0B1120",
+    borderColor: "rgba(14, 165, 233, 0.2)",
   },
-  insightIconWrapper: {
+  dicaConteudoSecreto: {
+    alignItems: "center",
+    justifyContent: "center",
+    padding: 12,
+  },
+  iconGlowBox: {
     width: 44,
     height: 44,
     borderRadius: 22,
-    backgroundColor: "rgba(245, 158, 11, 0.2)",
+    backgroundColor: "rgba(56, 189, 248, 0.1)",
     alignItems: "center",
     justifyContent: "center",
-    marginRight: 14,
+    marginBottom: 10,
   },
-  insightTexts: { flex: 1 },
-  insightTitle: {
-    color: "#F59E0B",
-    fontSize: 13,
-    fontWeight: "700",
+  dicaTituloSecreto: {
+    color: "#38BDF8",
+    fontSize: 14,
+    fontWeight: "600",
+    textAlign: "center",
     marginBottom: 4,
-    textTransform: "uppercase",
   },
-  insightDescription: { color: "#F8FAFC", fontSize: 13, lineHeight: 20 },
+  xpSubText: { color: "#64748B", fontSize: 11, fontStyle: "italic" },
 
-  // GRÁFICOS E CALENDÁRIO
+  dicaConteudoAberto: {
+    padding: 16,
+    justifyContent: "space-between",
+    height: "100%",
+  },
+  dicaIconBox: {
+    width: 32,
+    height: 32,
+    borderRadius: 10,
+    backgroundColor: "rgba(16, 185, 129, 0.1)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  dicaTitulo: {
+    color: "#F8FAFC",
+    fontSize: 13,
+    fontWeight: "600",
+    lineHeight: 18,
+  },
+  dicaStatus: { color: "#10B981", fontSize: 11, fontWeight: "700" },
+
+  successMessage: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "rgba(56, 189, 248, 0.08)",
+    padding: 12,
+    borderRadius: 12,
+    marginBottom: 16,
+    marginHorizontal: 4,
+    borderWidth: 1,
+    borderColor: "rgba(56, 189, 248, 0.2)",
+  },
+  successMessageText: {
+    color: "#38BDF8",
+    fontSize: 12,
+    fontWeight: "500",
+    flex: 1,
+  },
+
+  // --- GRÁFICOS E KPIS ---
   chartCard: {
     backgroundColor: "#1E293B",
     borderRadius: 20,
@@ -631,17 +739,6 @@ const styles = StyleSheet.create({
   chartCardSubtitle: { color: "#94A3B8", fontSize: 12, marginBottom: 10 },
   graphStyle: { borderRadius: 16, paddingTop: 10 },
 
-  calendarLegend: {
-    flexDirection: "row",
-    marginTop: 12,
-    justifyContent: "center",
-    gap: 16,
-  },
-  legendItem: { flexDirection: "row", alignItems: "center" },
-  legendColor: { width: 14, height: 14, borderRadius: 4, marginRight: 6 },
-  legendText: { color: "#94A3B8", fontSize: 11 },
-
-  // KPIs
   sectionLabel: {
     color: "#F8FAFC",
     fontSize: 16,
@@ -673,7 +770,7 @@ const styles = StyleSheet.create({
   },
   kpiLabel: { color: "#94A3B8", fontSize: 12, fontWeight: "500" },
 
-  // MINDSET CARD
+  // --- MINDSET ---
   mindsetCard: {
     backgroundColor: "#172033",
     borderRadius: 16,
@@ -704,56 +801,104 @@ const styles = StyleSheet.create({
   },
   mindsetHighlight: { color: "#A78BFA", fontSize: 13, fontWeight: "600" },
 
-  // MODAL
+  // --- MODAL DE DICAS ---
   modalOverlay: {
     flex: 1,
-    backgroundColor: "rgba(2, 6, 23, 0.8)",
-    justifyContent: "center",
-    alignItems: "center",
-    padding: 20,
+    backgroundColor: "rgba(2, 6, 23, 0.85)",
+    justifyContent: "flex-end",
   },
   modalContent: {
     backgroundColor: "#1E293B",
     width: "100%",
-    borderRadius: 20,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
     padding: 24,
+    paddingTop: 16,
     borderWidth: 1,
     borderColor: "rgba(255,255,255,0.1)",
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: -4 },
+    shadowOpacity: 0.5,
+    shadowRadius: 10,
+    elevation: 20,
   },
-  modalHeader: {
+  modalDragHandle: {
+    width: 40,
+    height: 4,
+    backgroundColor: "#475569",
+    borderRadius: 2,
+    alignSelf: "center",
+    marginBottom: 20,
+  },
+
+  modalDicaHeader: {
     flexDirection: "row",
-    justifyContent: "space-between",
     alignItems: "center",
-    borderBottomWidth: 1,
-    borderBottomColor: "rgba(255,255,255,0.05)",
-    paddingBottom: 16,
     marginBottom: 16,
   },
-  modalTitle: { color: "#F8FAFC", fontSize: 18, fontWeight: "700" },
-  modalDate: { color: "#0EA5E9", fontSize: 14, fontWeight: "600" },
-  modalBody: { marginBottom: 24 },
-  modalRow: { flexDirection: "row", alignItems: "center", marginBottom: 16 },
-  modalRowText: { color: "#F8FAFC", fontSize: 16, marginLeft: 10 },
-  modalIdeaBox: {
-    backgroundColor: "rgba(245, 158, 11, 0.1)",
-    padding: 14,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: "rgba(245, 158, 11, 0.2)",
+  modalDicaTitle: {
+    color: "#F8FAFC",
+    fontSize: 20,
+    fontWeight: "800",
+    flex: 1,
   },
-  modalIdeaLabel: {
-    color: "#F59E0B",
-    fontSize: 13,
-    fontWeight: "700",
-    marginBottom: 6,
+  modalDicaTexto: {
+    color: "#E2E8F0",
+    fontSize: 16,
+    lineHeight: 26,
+    letterSpacing: 0.3,
   },
-  modalIdeaText: { color: "#F8FAFC", fontSize: 15, marginBottom: 4 },
-  modalIdeaContext: { color: "#94A3B8", fontSize: 12, fontStyle: "italic" },
-  modalCloseBtn: {
-    backgroundColor: "#334155",
-    paddingVertical: 14,
-    borderRadius: 12,
+
+  modalFonteBox: {
+    flexDirection: "row",
     alignItems: "center",
+    backgroundColor: "rgba(255,255,255,0.02)",
+    padding: 12,
+    borderRadius: 10,
+    marginBottom: 24,
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.05)",
   },
-  modalCloseBtnText: { color: "#F8FAFC", fontWeight: "700", fontSize: 15 },
+  modalFonteText: {
+    color: "#94A3B8",
+    fontSize: 12,
+    fontStyle: "italic",
+    marginLeft: 8,
+    flex: 1,
+  },
+
+  btnDicaBloqueado: {
+    flexDirection: "row",
+    backgroundColor: "#334155",
+    paddingVertical: 18,
+    borderRadius: 14,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  btnDicaTextoBloqueado: {
+    color: "#94A3B8",
+    fontWeight: "700",
+    fontSize: 15,
+    marginLeft: 8,
+  },
+
+  btnDicaLiberado: {
+    flexDirection: "row",
+    backgroundColor: "#38BDF8",
+    paddingVertical: 18,
+    borderRadius: 14,
+    alignItems: "center",
+    justifyContent: "center",
+    shadowColor: "#38BDF8",
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.3,
+    shadowRadius: 8,
+    elevation: 5,
+  },
+  btnDicaTextoLiberado: {
+    color: "#0F172A",
+    fontWeight: "800",
+    fontSize: 15,
+    marginLeft: 8,
+  },
 });

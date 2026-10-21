@@ -11,6 +11,9 @@ import {
   KeyboardAvoidingView,
   Platform,
   Alert,
+  StatusBar,
+  TouchableWithoutFeedback,
+  Keyboard,
 } from "react-native";
 import { Ionicons, MaterialCommunityIcons, Feather } from "@expo/vector-icons";
 import { useRouter, useFocusEffect } from "expo-router";
@@ -21,19 +24,17 @@ const db = SQLite.openDatabaseSync("elitesales.db");
 export default function ProspectsScreen() {
   const router = useRouter();
 
-  // Estados dos Leads e Filtros
   const [leads, setLeads] = useState([]);
   const [produtos, setProdutos] = useState([]);
-  const [filtroStatus, setFiltroStatus] = useState("Todos"); // 'Todos', 'Novo', 'Em Negociação', 'Fechado', 'Perdido'
+  const [filtroStatus, setFiltroStatus] = useState("Todos");
 
-  // Estados do Modal de Cadastro
   const [modalVisible, setModalVisible] = useState(false);
   const [nomeLead, setNomeLead] = useState("");
   const [telefoneLead, setTelefoneLead] = useState("");
   const [produtoSelecionado, setProdutoSelecionado] = useState(null);
   const [statusLead, setStatusLead] = useState("Novo");
   const [observacoesLead, setObservacoesLead] = useState("");
-  const [cepEndereco, setCepEndereco] = useState(""); // Opcional
+  const [cepEndereco, setCepEndereco] = useState("");
 
   useFocusEffect(
     useCallback(() => {
@@ -43,14 +44,12 @@ export default function ProspectsScreen() {
 
   const carregarDados = async () => {
     try {
-      // Carrega os Produtos para o formulário
       const prodsRes = await db.getAllAsync("SELECT * FROM produtos");
       setProdutos(prodsRes);
       if (prodsRes.length > 0 && !produtoSelecionado) {
         setProdutoSelecionado(prodsRes[0].id);
       }
 
-      // Carrega os Leads unindo com a tabela de produtos para exibir o nome do produto
       const leadsRes = await db.getAllAsync(`
         SELECT l.*, p.nome_produto 
         FROM leads l 
@@ -68,8 +67,6 @@ export default function ProspectsScreen() {
       Alert.alert("Atenção", "O nome do prospecto é obrigatório.");
       return;
     }
-
-    // Adiciona o CEP e outras infos na observação para manter o schema limpo
     const obsCompleta = cepEndereco
       ? `CEP/Local: ${cepEndereco}\n${observacoesLead}`
       : observacoesLead;
@@ -79,35 +76,37 @@ export default function ProspectsScreen() {
         "INSERT INTO leads (nome, telefone, produto_id, status_termometro, observacoes) VALUES (?, ?, ?, ?, ?)",
         [nomeLead, telefoneLead, produtoSelecionado, statusLead, obsCompleta],
       );
-
-      // Recompensa de Gamificação (Octalysis)
       await db.runAsync("INSERT INTO xp_log (acao, pontos) VALUES (?, ?)", [
         "leads",
         10,
       ]);
 
-      Alert.alert("Sucesso", "Lead salvo! Você ganhou +10 XP.");
-
       setModalVisible(false);
       resetarFormulario();
       carregarDados();
 
-      // Verifica se ganhou a conquista de "Máquina de Leads" (10 leads)
       const countRes = await db.getAllAsync(
         "SELECT COUNT(*) as qtd FROM leads",
       );
-      if (countRes[0].qtd === 10) {
+      if (countRes[0].qtd === 15) {
         const resultConq = await db.runAsync(
           "INSERT OR IGNORE INTO conquistas (codigo_trofeu) VALUES (?)",
-          ["10_leads"],
+          ["maquina_leads"],
         );
         if (resultConq.changes > 0) {
+          await db.runAsync("INSERT INTO xp_log (acao, pontos) VALUES (?, ?)", [
+            "conquistas",
+            500,
+          ]);
           Alert.alert(
             "🏆 Conquista Desbloqueada!",
-            'Você registrou 10 Leads e desbloqueou a "Máquina de Leads"!',
+            'Você registrou 15 Leads e provou ser uma "Máquina de Leads"! (+500 XP)',
           );
+          return;
         }
       }
+
+      Alert.alert("Sucesso", "Lead salvo! Você ganhou +10 XP.");
     } catch (error) {
       console.error("Erro ao salvar lead:", error);
     }
@@ -151,13 +150,11 @@ export default function ProspectsScreen() {
     }
   };
 
-  // Filtra os leads na tela
   const leadsFiltrados =
     filtroStatus === "Todos"
       ? leads
       : leads.filter((l) => l.status_termometro === filtroStatus);
 
-  // Auxiliares Visuais
   const getStatusColor = (status) => {
     switch (status) {
       case "Novo":
@@ -170,21 +167,6 @@ export default function ProspectsScreen() {
         return "#EF4444";
       default:
         return "#94A3B8";
-    }
-  };
-
-  const getStatusIcon = (status) => {
-    switch (status) {
-      case "Novo":
-        return "person-add-outline";
-      case "Em Negociação":
-        return "chatbubbles-outline";
-      case "Fechado":
-        return "checkmark-circle-outline";
-      case "Perdido":
-        return "close-circle-outline";
-      default:
-        return "ellipse-outline";
     }
   };
 
@@ -262,7 +244,13 @@ export default function ProspectsScreen() {
           leadsFiltrados.map((lead) => (
             <View key={lead.id} style={styles.leadCard}>
               <View style={styles.leadHeader}>
-                <View style={{ flexDirection: "row", alignItems: "center" }}>
+                <View
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    flex: 1,
+                  }}
+                >
                   <View
                     style={[
                       styles.statusIndicator,
@@ -271,9 +259,14 @@ export default function ProspectsScreen() {
                       },
                     ]}
                   />
-                  <Text style={styles.leadName}>{lead.nome}</Text>
+                  <Text style={styles.leadName} numberOfLines={1}>
+                    {lead.nome}
+                  </Text>
                 </View>
-                <TouchableOpacity onPress={() => excluirLead(lead.id)}>
+                <TouchableOpacity
+                  onPress={() => excluirLead(lead.id)}
+                  style={{ padding: 4 }}
+                >
                   <Feather name="trash-2" size={16} color="#64748B" />
                 </TouchableOpacity>
               </View>
@@ -344,117 +337,137 @@ export default function ProspectsScreen() {
         )}
       </ScrollView>
 
-      {/* MODAL DE NOVO LEAD */}
+      {/* MODAL BOTTOM SHEET REESTRUTURADO */}
       <Modal
         animationType="slide"
         transparent={true}
         visible={modalVisible}
         onRequestClose={() => setModalVisible(false)}
       >
-        <View style={styles.modalOverlay}>
+        <TouchableOpacity
+          style={styles.modalOverlay}
+          activeOpacity={1}
+          onPressOut={() => setModalVisible(false)}
+        >
           <KeyboardAvoidingView
-            behavior={Platform.OS === "ios" ? "padding" : "height"}
-            style={{ width: "100%" }}
+            // A CORREÇÃO MÁGICA: No Android, deixamos o sistema nativo lidar com o teclado
+            behavior={Platform.OS === "ios" ? "padding" : undefined}
+            style={styles.keyboardAvoidingView}
           >
-            <View style={[styles.modalContent, { maxHeight: "90%" }]}>
-              <ScrollView showsVerticalScrollIndicator={false}>
-                <Text style={styles.modalTitle}>Novo Lead</Text>
+            {/* O "e.stopPropagation()" impede que clicar no modal feche a janela sem querer */}
+            <TouchableWithoutFeedback onPress={(e) => e.stopPropagation()}>
+              <View style={styles.modalContent}>
+                <View style={styles.modalDragHandle} />
 
-                <Text style={styles.modalLabel}>Nome do Cliente</Text>
-                <TextInput
-                  style={styles.modalInput}
-                  placeholder="Ex: Maria Silva"
-                  placeholderTextColor="#475569"
-                  value={nomeLead}
-                  onChangeText={setNomeLead}
-                />
+                {/* Adicionado keyboardShouldPersistTaps para fechar o teclado ao rolar */}
+                <ScrollView
+                  showsVerticalScrollIndicator={false}
+                  keyboardShouldPersistTaps="handled"
+                  contentContainerStyle={{ paddingBottom: 20 }}
+                >
+                  <Text style={styles.modalTitle}>Novo Lead</Text>
 
-                <Text style={styles.modalLabel}>WhatsApp / Telefone</Text>
-                <TextInput
-                  style={styles.modalInput}
-                  placeholder="Ex: (11) 99999-9999"
-                  placeholderTextColor="#475569"
-                  keyboardType="phone-pad"
-                  value={telefoneLead}
-                  onChangeText={setTelefoneLead}
-                />
+                  <Text style={styles.modalLabel}>Nome do Cliente</Text>
+                  <TextInput
+                    style={styles.modalInput}
+                    placeholder="Ex: Maria Silva"
+                    placeholderTextColor="#475569"
+                    value={nomeLead}
+                    onChangeText={setNomeLead}
+                  />
 
-                <Text style={styles.modalLabel}>Produto de Interesse</Text>
-                {produtos.length > 0 ? (
-                  <View style={styles.chipContainer}>
-                    {produtos.map((p) => (
-                      <TouchableOpacity
-                        key={p.id}
-                        style={[
-                          styles.chipItem,
-                          produtoSelecionado === p.id && styles.chipItemActive,
-                        ]}
-                        onPress={() => setProdutoSelecionado(p.id)}
-                      >
-                        <Text
+                  <Text style={styles.modalLabel}>WhatsApp / Telefone</Text>
+                  <TextInput
+                    style={styles.modalInput}
+                    placeholder="Ex: (11) 99999-9999"
+                    placeholderTextColor="#475569"
+                    keyboardType="phone-pad"
+                    value={telefoneLead}
+                    onChangeText={setTelefoneLead}
+                  />
+
+                  <Text style={styles.modalLabel}>Produto de Interesse</Text>
+                  {produtos.length > 0 ? (
+                    <View style={styles.chipContainer}>
+                      {produtos.map((p) => (
+                        <TouchableOpacity
+                          key={p.id}
                           style={[
-                            styles.chipText,
+                            styles.chipItem,
                             produtoSelecionado === p.id &&
-                              styles.chipTextActive,
+                              styles.chipItemActive,
                           ]}
+                          onPress={() => setProdutoSelecionado(p.id)}
                         >
-                          {p.nome_produto}
-                        </Text>
-                      </TouchableOpacity>
-                    ))}
-                  </View>
-                ) : (
-                  <Text style={styles.emptyStateSub}>
-                    Cadastre produtos nas configurações primeiro.
+                          <Text
+                            style={[
+                              styles.chipText,
+                              produtoSelecionado === p.id &&
+                                styles.chipTextActive,
+                            ]}
+                          >
+                            {p.nome_produto}
+                          </Text>
+                        </TouchableOpacity>
+                      ))}
+                    </View>
+                  ) : (
+                    <Text style={styles.emptyStateSub}>
+                      Cadastre produtos nas configurações primeiro.
+                    </Text>
+                  )}
+
+                  <Text style={styles.modalLabel}>CEP / Bairro (Opcional)</Text>
+                  <TextInput
+                    style={styles.modalInput}
+                    placeholder="Ex: 01001-000 ou Centro"
+                    placeholderTextColor="#475569"
+                    value={cepEndereco}
+                    onChangeText={setCepEndereco}
+                  />
+
+                  <Text style={styles.modalLabel}>
+                    Anotações / Contexto (Opcional)
                   </Text>
-                )}
+                  <TextInput
+                    style={[styles.modalInput, styles.textArea]}
+                    placeholder="Ex: Cliente tem interesse para a próxima semana..."
+                    placeholderTextColor="#475569"
+                    multiline
+                    value={observacoesLead}
+                    onChangeText={setObservacoesLead}
+                  />
 
-                <Text style={styles.modalLabel}>CEP / Bairro (Opcional)</Text>
-                <TextInput
-                  style={styles.modalInput}
-                  placeholder="Ex: 01001-000 ou Centro"
-                  placeholderTextColor="#475569"
-                  value={cepEndereco}
-                  onChangeText={setCepEndereco}
-                />
-
-                <Text style={styles.modalLabel}>
-                  Anotações / Contexto (Opcional)
-                </Text>
-                <TextInput
-                  style={[styles.modalInput, styles.textArea]}
-                  placeholder="Ex: Cliente tem interesse para a próxima semana..."
-                  placeholderTextColor="#475569"
-                  multiline
-                  value={observacoesLead}
-                  onChangeText={setObservacoesLead}
-                />
-
-                <View style={styles.modalButtons}>
-                  <TouchableOpacity
-                    style={styles.modalCancelBtn}
-                    onPress={() => setModalVisible(false)}
-                  >
-                    <Text style={styles.modalCancelBtnText}>Cancelar</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    style={styles.modalSaveBtn}
-                    onPress={salvarNovoLead}
-                  >
-                    <Text style={styles.modalSaveBtnText}>Salvar Lead</Text>
-                  </TouchableOpacity>
-                </View>
-              </ScrollView>
-            </View>
+                  <View style={styles.modalButtons}>
+                    <TouchableOpacity
+                      style={styles.modalCancelBtn}
+                      onPress={() => setModalVisible(false)}
+                    >
+                      <Text style={styles.modalCancelBtnText}>Cancelar</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={styles.modalSaveBtn}
+                      onPress={salvarNovoLead}
+                    >
+                      <Text style={styles.modalSaveBtnText}>Salvar Lead</Text>
+                    </TouchableOpacity>
+                  </View>
+                </ScrollView>
+              </View>
+            </TouchableWithoutFeedback>
           </KeyboardAvoidingView>
-        </View>
+        </TouchableOpacity>
       </Modal>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: "#0F172A" },
+  container: {
+    flex: 1,
+    backgroundColor: "#0F172A",
+    paddingTop: Platform.OS === "android" ? StatusBar.currentHeight : 0,
+  },
   header: {
     flexDirection: "row",
     alignItems: "center",
@@ -516,7 +529,12 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   statusIndicator: { width: 10, height: 10, borderRadius: 5, marginRight: 8 },
-  leadName: { color: "#F8FAFC", fontSize: 16, fontWeight: "700" },
+  leadName: {
+    color: "#F8FAFC",
+    fontSize: 16,
+    fontWeight: "700",
+    paddingRight: 10,
+  },
   leadInfoRow: { flexDirection: "row", alignItems: "center", marginBottom: 6 },
   leadInfoText: { color: "#94A3B8", fontSize: 13 },
   obsBox: {
@@ -546,20 +564,36 @@ const styles = StyleSheet.create({
   },
   actionBtnText: { fontSize: 12, fontWeight: "600" },
 
-  // Modal
+  // --- MODAL NATIVE BOTTOM SHEET REESTRUTURADO ---
   modalOverlay: {
     flex: 1,
-    backgroundColor: "rgba(2, 6, 23, 0.85)",
+    backgroundColor: "rgba(0, 0, 0, 0.6)",
     justifyContent: "flex-end",
+  },
+  keyboardAvoidingView: {
+    width: "100%",
   },
   modalContent: {
     backgroundColor: "#1E293B",
     width: "100%",
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
-    padding: 24,
-    borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.05)",
+    paddingHorizontal: 24,
+    paddingTop: 16,
+    maxHeight: Platform.OS === "ios" ? "90%" : "100%", // Correção da altura limite
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: -10 },
+    shadowOpacity: 0.3,
+    shadowRadius: 20,
+    elevation: 20,
+  },
+  modalDragHandle: {
+    width: 40,
+    height: 4,
+    backgroundColor: "#475569",
+    borderRadius: 2,
+    alignSelf: "center",
+    marginBottom: 20,
   },
   modalTitle: {
     color: "#F8FAFC",
@@ -611,7 +645,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     justifyContent: "space-between",
     marginTop: 24,
-    marginBottom: 20,
+    marginBottom: 10,
   },
   modalCancelBtn: {
     flex: 1,

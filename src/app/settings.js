@@ -12,6 +12,9 @@ import {
   Alert,
   KeyboardAvoidingView,
   Platform,
+  StatusBar,
+  TouchableWithoutFeedback,
+  Keyboard,
 } from "react-native";
 import { Ionicons, MaterialCommunityIcons, Feather } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
@@ -23,11 +26,9 @@ export default function SettingsScreen() {
   const router = useRouter();
 
   // Preferências e Perfil
-  const [notificacoes, setNotificacoes] = useState(true);
-  const [darkMode, setDarkMode] = useState(true);
   const [nome, setNome] = useState("");
   const [areaVendas, setAreaVendas] = useState("");
-  const [diasCiclo, setDiasCiclo] = useState("30");
+  const [cicloVendas, setCicloVendas] = useState(30);
 
   // Listas do Banco
   const [metas, setMetas] = useState([]);
@@ -41,7 +42,7 @@ export default function SettingsScreen() {
   // Modais de Inclusão - Produtos
   const [modalProdutoVisivel, setModalProdutoVisivel] = useState(false);
   const [novoProdutoNome, setNovoProdutoNome] = useState("");
-  const [valorBase, setValorBase] = useState(""); // NOVO CAMPO: Preço do Produto
+  const [valorBase, setValorBase] = useState("");
   const [contaParaMeta, setContaParaMeta] = useState(true);
 
   useEffect(() => {
@@ -56,11 +57,7 @@ export default function SettingsScreen() {
       if (perfil.length > 0) {
         setNome(perfil[0].nome_usuario || "");
         setAreaVendas(perfil[0].nicho_mercado || "");
-        setDiasCiclo(
-          perfil[0].dias_ciclo ? perfil[0].dias_ciclo.toString() : "30",
-        );
-        setNotificacoes(perfil[0].notificacoes === 1);
-        setDarkMode(perfil[0].dark_mode === 1);
+        setCicloVendas(perfil[0].dias_ciclo || 30);
       }
 
       const todasMetas = await db.getAllAsync(
@@ -75,22 +72,21 @@ export default function SettingsScreen() {
     }
   };
 
-  const salvarPerfilGeral = async () => {
+  const salvarConfiguracoesGerais = async () => {
     try {
-      // CORREÇÃO: Usando UPDATE para não apagar a coluna 'motor_financeiro' acidentalmente!
+      const hoje = new Date().toISOString().split("T")[0];
       await db.runAsync(
-        "UPDATE configuracoes SET nome_usuario = ?, nicho_mercado = ?, notificacoes = ?, dark_mode = ?, dias_ciclo = ? WHERE id = 1",
-        [
-          nome,
-          areaVendas,
-          notificacoes ? 1 : 0,
-          darkMode ? 1 : 0,
-          parseInt(diasCiclo) || 30,
-        ],
+        "UPDATE configuracoes SET nome_usuario = ?, nicho_mercado = ?, dias_ciclo = ?, data_inicio_ciclo = ? WHERE id = 1",
+        [nome, areaVendas, cicloVendas, hoje],
       );
-      Alert.alert("Sucesso", "Perfil e ciclo atualizados!");
+      Alert.alert(
+        "Sucesso",
+        "As suas configurações foram salvas e a data do ciclo atualizada!",
+      );
+      router.back();
     } catch (error) {
       console.error(error);
+      Alert.alert("Erro", "Não foi possível salvar as configurações.");
     }
   };
 
@@ -168,7 +164,7 @@ export default function SettingsScreen() {
         >
           <Ionicons name="arrow-back" size={24} color="#F8FAFC" />
         </TouchableOpacity>
-        <Text style={styles.headerTitle}>Configuração do Sistema</Text>
+        <Text style={styles.headerTitle}>Configurações</Text>
         <View style={{ width: 40 }} />
       </View>
 
@@ -207,26 +203,58 @@ export default function SettingsScreen() {
               placeholderTextColor="#475569"
             />
           </View>
-          <View style={styles.inputGroup}>
-            <Text style={styles.inputLabel}>
-              Dias de trabalho (Ciclo para resetar)
-            </Text>
-            <TextInput
-              style={styles.input}
-              value={diasCiclo}
-              onChangeText={setDiasCiclo}
-              keyboardType="numeric"
-              placeholder="Ex: 30"
-              placeholderTextColor="#475569"
-            />
-          </View>
 
-          <TouchableOpacity
-            style={styles.innerSaveBtn}
-            onPress={salvarPerfilGeral}
-          >
-            <Text style={styles.innerSaveBtnText}>Atualizar Perfil</Text>
-          </TouchableOpacity>
+          <View style={styles.inputGroup}>
+            <Text style={styles.inputLabel}>Ciclo de Fechamento de Vendas</Text>
+
+            <View style={{ flexDirection: "row", gap: 10 }}>
+              <TouchableOpacity
+                style={[
+                  styles.chipOpcao,
+                  cicloVendas === 7 && styles.chipOpcaoAtivo,
+                ]}
+                onPress={() => setCicloVendas(7)}
+              >
+                <Text
+                  style={[
+                    styles.chipOpcaoTexto,
+                    cicloVendas === 7 && styles.chipOpcaoTextoAtivo,
+                  ]}
+                >
+                  Semanal
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[
+                  styles.chipOpcao,
+                  cicloVendas === 30 && styles.chipOpcaoAtivo,
+                ]}
+                onPress={() => setCicloVendas(30)}
+              >
+                <Text
+                  style={[
+                    styles.chipOpcaoTexto,
+                    cicloVendas === 30 && styles.chipOpcaoTextoAtivo,
+                  ]}
+                >
+                  Mensal
+                </Text>
+              </TouchableOpacity>
+            </View>
+            <Text
+              style={{
+                color: "#64748B",
+                fontSize: 11,
+                marginTop: 8,
+                fontStyle: "italic",
+                lineHeight: 16,
+              }}
+            >
+              Nota: Alterar e guardar o ciclo reiniciará a sua data base para o
+              dia de hoje, mas o seu XP e histórico de troféus permanecerão
+              intactos.
+            </Text>
+          </View>
         </View>
 
         {/* GESTÃO DE METAS */}
@@ -244,7 +272,10 @@ export default function SettingsScreen() {
                   Alvo: {meta.vendas_requeridas} vendas acumuladas
                 </Text>
               </View>
-              <TouchableOpacity onPress={() => excluirMeta(meta.id)}>
+              <TouchableOpacity
+                onPress={() => excluirMeta(meta.id)}
+                style={{ padding: 4 }}
+              >
                 <Feather name="trash-2" size={16} color="#EF4444" />
               </TouchableOpacity>
             </View>
@@ -269,18 +300,6 @@ export default function SettingsScreen() {
             />
             <Text style={styles.sectionTitle}>Catálogo de Produtos</Text>
           </View>
-
-          <Text
-            style={{
-              color: "#94A3B8",
-              fontSize: 12,
-              marginBottom: 12,
-              fontStyle: "italic",
-            }}
-          >
-            O preço cadastrado aqui alimenta automaticamente o seu Faturamento
-            na área Financeira.
-          </Text>
 
           {produtos.map((prod) => (
             <View
@@ -328,7 +347,10 @@ export default function SettingsScreen() {
                   )}
                 </View>
               </TouchableOpacity>
-              <TouchableOpacity onPress={() => excluirProduto(prod.id)}>
+              <TouchableOpacity
+                onPress={() => excluirProduto(prod.id)}
+                style={{ padding: 4 }}
+              >
                 <Feather name="trash-2" size={16} color="#EF4444" />
               </TouchableOpacity>
             </View>
@@ -342,130 +364,179 @@ export default function SettingsScreen() {
             <Text style={styles.addButtonText}>Cadastrar Novo Produto</Text>
           </TouchableOpacity>
         </View>
+
+        <TouchableOpacity
+          style={styles.globalSaveBtn}
+          onPress={salvarConfiguracoesGerais}
+        >
+          <Ionicons
+            name="checkmark-done-circle"
+            size={20}
+            color="#0F172A"
+            style={{ marginRight: 8 }}
+          />
+          <Text style={styles.globalSaveBtnText}>
+            Salvar Todas as Configurações
+          </Text>
+        </TouchableOpacity>
       </ScrollView>
 
-      {/* MODAL METAS */}
+      {/* ======================================= */}
+      {/* MODAL METAS (CENTRALIZADO, NOVA ESTRUTURA) */}
+      {/* ======================================= */}
       <Modal
         animationType="fade"
         transparent={true}
         visible={modalMetaVisivel}
         onRequestClose={() => setModalMetaVisivel(false)}
       >
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
-            <Text style={styles.modalTitle}>Nova Meta</Text>
-            <Text style={styles.modalLabel}>Título do Objetivo</Text>
-            <TextInput
-              style={styles.modalInput}
-              placeholder="Ex: Desafio do Mês"
-              placeholderTextColor="#475569"
-              value={novaMetaNome}
-              onChangeText={setNovaMetaNome}
-            />
-            <Text style={styles.modalLabel}>Quantidade de Vendas Exigidas</Text>
-            <TextInput
-              style={styles.modalInput}
-              placeholder="Ex: 15"
-              placeholderTextColor="#475569"
-              keyboardType="numeric"
-              value={novaMetaQtd}
-              onChangeText={setNovaMetaQtd}
-            />
-            <View style={styles.modalButtons}>
-              <TouchableOpacity
-                style={styles.modalCancelBtn}
-                onPress={() => setModalMetaVisivel(false)}
-              >
-                <Text style={styles.modalCancelBtnText}>Cancelar</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={styles.modalSaveBtn}
-                onPress={salvarNovaMeta}
-              >
-                <Text style={styles.modalSaveBtnText}>Salvar</Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-        </View>
-      </Modal>
-
-      {/* MODAL PRODUTOS */}
-      <Modal
-        animationType="fade"
-        transparent={true}
-        visible={modalProdutoVisivel}
-        onRequestClose={() => setModalProdutoVisivel(false)}
-      >
-        <View style={styles.modalOverlay}>
+        <TouchableOpacity
+          style={styles.modalOverlayCenter}
+          activeOpacity={1}
+          onPressOut={() => setModalMetaVisivel(false)}
+        >
           <KeyboardAvoidingView
-            behavior={Platform.OS === "ios" ? "padding" : "height"}
-            style={{ width: "100%" }}
+            behavior={Platform.OS === "ios" ? "padding" : undefined}
+            style={{ width: "100%", alignItems: "center" }}
           >
-            <View style={[styles.modalContent, { maxHeight: "90%" }]}>
-              <ScrollView showsVerticalScrollIndicator={false}>
-                <Text style={styles.modalTitle}>Novo Produto Base</Text>
+            <TouchableWithoutFeedback onPress={(e) => e.stopPropagation()}>
+              <View style={styles.modalContentCenter}>
+                <Text style={styles.modalTitle}>Nova Meta</Text>
 
-                <Text style={styles.modalLabel}>Nome do Produto / Plano</Text>
+                <Text style={styles.modalLabel}>Título do Objetivo</Text>
                 <TextInput
                   style={styles.modalInput}
-                  placeholder="Ex: Plano Anual"
+                  placeholder="Ex: Desafio do Mês"
                   placeholderTextColor="#475569"
-                  value={novoProdutoNome}
-                  onChangeText={setNovoProdutoNome}
+                  value={novaMetaNome}
+                  onChangeText={setNovaMetaNome}
                 />
 
-                {/* NOVO CAMPO DE PREÇO */}
-                <Text style={styles.modalLabel}>Preço de Venda (R$)</Text>
+                <Text style={styles.modalLabel}>
+                  Quantidade de Vendas Exigidas
+                </Text>
                 <TextInput
                   style={styles.modalInput}
-                  placeholder="Ex: 120.00"
+                  placeholder="Ex: 15"
                   placeholderTextColor="#475569"
                   keyboardType="numeric"
-                  value={valorBase}
-                  onChangeText={setValorBase}
+                  value={novaMetaQtd}
+                  onChangeText={setNovaMetaQtd}
                 />
-
-                <View
-                  style={[
-                    styles.switchRow,
-                    { marginTop: 20, marginBottom: 16 },
-                  ]}
-                >
-                  <Text style={[styles.modalLabel, { marginTop: 0 }]}>
-                    Contabiliza para a Meta de Vendas?
-                  </Text>
-                  <Switch
-                    value={contaParaMeta}
-                    onValueChange={setContaParaMeta}
-                    trackColor={{ false: "#334155", true: "#10B981" }}
-                  />
-                </View>
 
                 <View style={styles.modalButtons}>
                   <TouchableOpacity
                     style={styles.modalCancelBtn}
-                    onPress={() => setModalProdutoVisivel(false)}
+                    onPress={() => setModalMetaVisivel(false)}
                   >
-                    <Text style={styles.modalCancelBtnText}>Voltar</Text>
+                    <Text style={styles.modalCancelBtnText}>Cancelar</Text>
                   </TouchableOpacity>
                   <TouchableOpacity
                     style={styles.modalSaveBtn}
-                    onPress={salvarNovoProduto}
+                    onPress={salvarNovaMeta}
                   >
-                    <Text style={styles.modalSaveBtnText}>Adicionar</Text>
+                    <Text style={styles.modalSaveBtnText}>Salvar</Text>
                   </TouchableOpacity>
                 </View>
-              </ScrollView>
-            </View>
+              </View>
+            </TouchableWithoutFeedback>
           </KeyboardAvoidingView>
-        </View>
+        </TouchableOpacity>
+      </Modal>
+
+      {/* ======================================= */}
+      {/* MODAL PRODUTOS (GAVETA, NOVA ESTRUTURA) */}
+      {/* ======================================= */}
+      <Modal
+        animationType="slide"
+        transparent={true}
+        visible={modalProdutoVisivel}
+        onRequestClose={() => setModalProdutoVisivel(false)}
+      >
+        <TouchableOpacity
+          style={styles.modalOverlayBottom}
+          activeOpacity={1}
+          onPressOut={() => setModalProdutoVisivel(false)}
+        >
+          <KeyboardAvoidingView
+            behavior={Platform.OS === "ios" ? "padding" : undefined}
+            style={{ width: "100%" }}
+          >
+            <TouchableWithoutFeedback onPress={(e) => e.stopPropagation()}>
+              <View style={styles.modalContentBottom}>
+                <View style={styles.modalDragHandle} />
+
+                <ScrollView
+                  showsVerticalScrollIndicator={false}
+                  keyboardShouldPersistTaps="handled"
+                >
+                  <Text style={styles.modalTitle}>Novo Produto Base</Text>
+
+                  <Text style={styles.modalLabel}>Nome do Produto / Plano</Text>
+                  <TextInput
+                    style={styles.modalInput}
+                    placeholder="Ex: Plano Anual"
+                    placeholderTextColor="#475569"
+                    value={novoProdutoNome}
+                    onChangeText={setNovoProdutoNome}
+                  />
+
+                  <Text style={styles.modalLabel}>Preço de Venda (R$)</Text>
+                  <TextInput
+                    style={styles.modalInput}
+                    placeholder="Ex: 120.00"
+                    placeholderTextColor="#475569"
+                    keyboardType="numeric"
+                    value={valorBase}
+                    onChangeText={setValorBase}
+                  />
+
+                  <View
+                    style={[
+                      styles.switchRow,
+                      { marginTop: 20, marginBottom: 16 },
+                    ]}
+                  >
+                    <Text style={[styles.modalLabel, { marginTop: 0 }]}>
+                      Contabiliza para a Meta de Vendas?
+                    </Text>
+                    <Switch
+                      value={contaParaMeta}
+                      onValueChange={setContaParaMeta}
+                      trackColor={{ false: "#334155", true: "#10B981" }}
+                    />
+                  </View>
+
+                  <View style={styles.modalButtons}>
+                    <TouchableOpacity
+                      style={styles.modalCancelBtn}
+                      onPress={() => setModalProdutoVisivel(false)}
+                    >
+                      <Text style={styles.modalCancelBtnText}>Voltar</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={styles.modalSaveBtn}
+                      onPress={salvarNovoProduto}
+                    >
+                      <Text style={styles.modalSaveBtnText}>Adicionar</Text>
+                    </TouchableOpacity>
+                  </View>
+                </ScrollView>
+              </View>
+            </TouchableWithoutFeedback>
+          </KeyboardAvoidingView>
+        </TouchableOpacity>
       </Modal>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: "#0F172A" },
+  container: {
+    flex: 1,
+    backgroundColor: "#0F172A",
+    paddingTop: Platform.OS === "android" ? StatusBar.currentHeight : 0,
+  },
   header: {
     flexDirection: "row",
     alignItems: "center",
@@ -477,7 +548,7 @@ const styles = StyleSheet.create({
   },
   backButton: { padding: 8, backgroundColor: "#1E293B", borderRadius: 12 },
   headerTitle: { fontSize: 17, fontWeight: "700", color: "#F8FAFC" },
-  scrollContainer: { padding: 16, paddingBottom: 40 },
+  scrollContainer: { padding: 16, paddingBottom: 60 },
   card: {
     backgroundColor: "#1E293B",
     borderRadius: 20,
@@ -521,16 +592,21 @@ const styles = StyleSheet.create({
     fontSize: 14,
   },
 
-  innerSaveBtn: {
-    backgroundColor: "rgba(14, 165, 233, 0.1)",
+  chipOpcao: {
+    flex: 1,
+    backgroundColor: "#0F172A",
     borderWidth: 1,
-    borderColor: "rgba(14, 165, 233, 0.3)",
+    borderColor: "rgba(255,255,255,0.05)",
     borderRadius: 10,
     paddingVertical: 12,
     alignItems: "center",
-    marginTop: 4,
   },
-  innerSaveBtnText: { color: "#0EA5E9", fontWeight: "600", fontSize: 13 },
+  chipOpcaoAtivo: {
+    backgroundColor: "rgba(14, 165, 233, 0.1)",
+    borderColor: "rgba(14, 165, 233, 0.3)",
+  },
+  chipOpcaoTexto: { color: "#94A3B8", fontSize: 13, fontWeight: "600" },
+  chipOpcaoTextoAtivo: { color: "#0EA5E9" },
 
   listItem: {
     flexDirection: "row",
@@ -567,24 +643,76 @@ const styles = StyleSheet.create({
     marginLeft: 6,
   },
 
-  modalOverlay: {
+  globalSaveBtn: {
+    flexDirection: "row",
+    backgroundColor: "#10B981",
+    borderRadius: 14,
+    paddingVertical: 16,
+    alignItems: "center",
+    justifyContent: "center",
+    marginTop: 10,
+    marginBottom: 20,
+  },
+  globalSaveBtnText: { color: "#0F172A", fontWeight: "800", fontSize: 15 },
+
+  // --- ESTILOS DOS MODAIS (CORRIGIDOS) ---
+
+  // 1. Fundo Escuro Comum
+  modalOverlayCenter: {
     flex: 1,
-    backgroundColor: "rgba(2, 6, 23, 0.85)",
+    backgroundColor: "rgba(0, 0, 0, 0.6)",
     justifyContent: "center",
     alignItems: "center",
     padding: 20,
   },
-  modalContent: {
+  modalOverlayBottom: {
+    flex: 1,
+    backgroundColor: "rgba(0, 0, 0, 0.6)",
+    justifyContent: "flex-end",
+  },
+
+  // 2. Conteúdos (O "Cartão" do Modal)
+  modalContentCenter: {
     backgroundColor: "#1E293B",
     width: "100%",
     borderRadius: 20,
     padding: 24,
     borderWidth: 1,
     borderColor: "rgba(255,255,255,0.05)",
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.3,
+    shadowRadius: 10,
+    elevation: 20,
+  },
+  modalContentBottom: {
+    backgroundColor: "#1E293B",
+    width: "100%",
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    paddingHorizontal: 24,
+    paddingTop: 16,
+    paddingBottom: 20,
+    maxHeight: Platform.OS === "ios" ? "90%" : "100%",
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: -10 },
+    shadowOpacity: 0.3,
+    shadowRadius: 20,
+    elevation: 20,
+  },
+
+  // 3. UI Interna
+  modalDragHandle: {
+    width: 40,
+    height: 4,
+    backgroundColor: "#475569",
+    borderRadius: 2,
+    alignSelf: "center",
+    marginBottom: 20,
   },
   modalTitle: {
     color: "#F8FAFC",
-    fontSize: 18,
+    fontSize: 20,
     fontWeight: "700",
     marginBottom: 16,
   },
@@ -599,22 +727,22 @@ const styles = StyleSheet.create({
     backgroundColor: "#0F172A",
     borderWidth: 1,
     borderColor: "rgba(255,255,255,0.05)",
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 12,
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 14,
     color: "#F8FAFC",
     fontSize: 14,
   },
   modalButtons: {
     flexDirection: "row",
     justifyContent: "space-between",
-    marginTop: 20,
+    marginTop: 24,
   },
   modalCancelBtn: {
     flex: 1,
     backgroundColor: "rgba(255,255,255,0.03)",
-    paddingVertical: 14,
-    borderRadius: 10,
+    paddingVertical: 16,
+    borderRadius: 12,
     alignItems: "center",
     marginRight: 12,
   },
@@ -622,8 +750,8 @@ const styles = StyleSheet.create({
   modalSaveBtn: {
     flex: 1,
     backgroundColor: "#10B981",
-    paddingVertical: 14,
-    borderRadius: 10,
+    paddingVertical: 16,
+    borderRadius: 12,
     alignItems: "center",
   },
   modalSaveBtnText: { color: "#0F172A", fontWeight: "700" },
